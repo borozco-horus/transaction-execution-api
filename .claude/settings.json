@@ -48,6 +48,7 @@
       "Edit(/scripts/verify.sh)",
       "Edit(/.gitignore)",
       "Edit(/.github/workflows/**)",
+      "Edit(/pom.xml)",
       "Bash(gh *)"
     ]
   }
