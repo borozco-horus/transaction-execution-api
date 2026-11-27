@@ -1,6 +1,6 @@
 # Spec: Transaction Execution
 
-Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading where the challenge is silent. **PROPOSED DECISION** = needs owner approval before implementation.
+Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading where the challenge is silent, not measured. **DECISION** = accepted by the owner on 2026-11-26. **PENDING** = not decided.
 
 ## 1. Requirements
 
@@ -18,74 +18,105 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - R12 REQUIREMENT: At least unit tests, including tests with a mocked provider.
 - R13 REQUIREMENT: Deliverables are a Git repository, a README with run instructions and design decisions (including the persistence justification), and a note on AI usage.
 - R14 REQUIREMENT (context): High volume, millions of transactions per day. Design must consider scalability and performance.
-- R15 REQUIREMENT (valued, not mandatory): Timeouts, retries and circuit breaker toward the provider.
+- R15 REQUIREMENT (valued, not mandatory): Timeouts, retries and circuit breaker toward the provider. Retries are deliberately not used (D9); the README must justify it.
 
 ## 2. Non-goals
 - Balance or account management. The provider owns balances and locks.
 - Authentication and authorization (known limitation, documented in README).
 - Currency conversion or multiple currencies.
 - Automatic reconciliation of UNKNOWN/PENDING transactions (manual or future work).
+- Automatic retries toward the provider. Circuit breaker.
 - Messaging, CQRS, microservices, Kubernetes manifests.
 
-## 3. Assumptions
-- A1: `amount` with more than 2 decimal places is rejected, not rounded.
-- A2: A technical maximum amount exists from the column precision. PROPOSED DECISION: `NUMERIC(19,2)`, so `amount` above 99999999999999999.99 is rejected with 422.
-- A3: `accountId` is a required non-blank string. PROPOSED DECISION: max 64 characters. `description` is optional. PROPOSED DECISION: max 255 characters.
-- A4: The provider mock is the only provider. Its URL and timeouts are configuration.
-- A5: `amount` is sent to the provider as a JSON number with scale 2.
+## 3. Input and data constraints
+- A1 DECISION: `amount` scale is evaluated after stripping trailing zeros and never rounded. `10.000` is valid (stored as 10.00), `10.001` is invalid.
+- A2 DECISION: Money columns are `NUMERIC(19,2)`. The technical range of `amount` is up to 99999999999999999.99.
+- A3 DECISION: `accountId` is required, non-blank, at most 64 characters. `description` is optional, at most 255 characters. An absent `description` and `null` are equivalent.
+- A4 ASSUMPTION: The provider mock is the only provider. Its URL and timeouts are configuration.
+- A5 DECISION: `amount` is sent to the provider as a JSON number with scale 2.
+- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable.
+- A7 DECISION: `createdAt` and `executedAt` are truncated (not rounded) to microseconds.
+- A8 DECISION: Unknown JSON fields in the request are rejected (400). Unknown fields in provider responses are ignored.
 
-## 4. Proposed decisions (pending approval)
-- D1 Statuses: `PENDING`, `EXECUTED`, `REJECTED`, `UNKNOWN`, `FAILED`. Mapping in ADR 0001.
-- D2 POST response codes: `201` for EXECUTED and REJECTED; `202` for UNKNOWN; `503` for FAILED, with the transaction `id` in the body.
-- D3 Errors: `400` for malformed JSON, missing fields or wrong types; `422` for business rules R5 to R7 and A1 to A3. Body is RFC 9457 ProblemDetail with a stable `code` (e.g. `AMOUNT_TOO_LOW`, `DEBIT_LIMIT_EXCEEDED`, `UNSUPPORTED_CURRENCY`, `INVALID_AMOUNT_SCALE`, `AMOUNT_TOO_HIGH`).
-- D4 `balanceAfter` and `providerTransactionId` are `null` unless the provider approved. For REJECTED, store and return the provider `code` and `message` (`rejectionCode`, `rejectionMessage`).
-- D5 `createdAt` is set locally when the PENDING row is saved. `executedAt` comes from the provider and is stored separately (null unless approved).
-- D6 Provider classification. A 200 with a valid APPROVED body is EXECUTED. A 4xx/5xx with a valid REJECTED body is REJECTED. A 4xx, 5xx or 429 without a valid REJECTED body is UNKNOWN. A 200 that is not a valid APPROVED body is UNKNOWN.
-- D7 GET pagination: `page` starts at 1, default 1. `limit` defaults to 20 with a maximum of 100. Out-of-range values return 400. Order is `createdAt` desc, then `id` desc. Response contains `items`, `page`, `limit`, `totalItems`.
+## 4. Decisions (Accepted)
+- D1 Statuses: `PENDING`, `EXECUTED`, `REJECTED`, `UNKNOWN`, `FAILED`. Flow and mapping in ADR 0001.
+- D2 POST response codes: `201` for EXECUTED and REJECTED. `202` for UNKNOWN and PENDING. `503` for FAILED as ProblemDetail with `code` `PROVIDER_NOT_REACHED` and property `transactionId`. Database unavailable before the PENDING insert: `503` with `code` `SERVICE_UNAVAILABLE` and no id.
+- D3 Errors as RFC 9457 ProblemDetail with a stable `code`:
+  - `422` only for R5 to R7: `AMOUNT_TOO_LOW`, `DEBIT_LIMIT_EXCEEDED`, `UNSUPPORTED_CURRENCY`. Currency is compared exactly, so `mxn` is 422.
+  - `400` for everything else in the request: malformed JSON, missing or blank required fields, wrong types, invalid enum values (including lowercase `credit`), unknown fields (A8), scale (A1, `INVALID_AMOUNT_SCALE`), technical range (A2, `AMOUNT_OUT_OF_RANGE`), lengths (A3), invalid `Idempotency-Key`, invalid query parameters.
+  - `409` `IDEMPOTENCY_KEY_REUSED` (ADR 0002).
+  - The request is fully validated before any idempotency lookup or insert.
+- D4 Response fields: R4 plus `executedAt`, `rejectionCode`, `rejectionMessage`. `providerTransactionId`, `balanceAfter` and `executedAt` are non-null only for EXECUTED. `rejectionCode` is non-null only for REJECTED. All others are `null`.
+- D5 `createdAt` is set locally at the PENDING insert. `executedAt` comes from the provider. Both are stored separately (A7).
+- D6 Provider classification:
+  - Valid APPROVED: HTTP 200, `status` = `APPROVED`, `transactionId` non-blank and at most 128 characters, `balance` representable in `NUMERIC(19,2)` without rounding, `executedAt` a valid ISO-8601 instant. Any other 200, or any other 2xx/3xx, is UNKNOWN.
+  - Valid REJECTED: HTTP 4xx or 5xx (429 included), `status` = `REJECTED`, `code` non-blank. `message` is optional. `code` is truncated to 64 characters and `message` to 512 before storing. A 4xx/5xx without a valid REJECTED body is UNKNOWN.
+  - FAILED only when a test with the chosen HTTP client proves the request never left (candidates: connection refused, DNS failure, connect timeout). Any doubt is UNKNOWN.
+  - Response timeout, dropped connection or unparseable body: UNKNOWN.
+- D7 GET pagination: offset pagination. `page` is an integer from 1 to 2147483647, default 1. `limit` is from 1 to 100, default 20. The offset is computed as a 64-bit value. Out-of-range or non-numeric values return 400. Order is `createdAt` desc, then `id` desc. Filters combine with AND. The response contains `items`, `page`, `limit` and `hasNext`, computed by fetching `limit + 1` rows. There is no total count.
 - D8 Optional `Idempotency-Key` header (ADR 0002).
-- D9 No automatic retry of the provider POST (ADR 0001).
+- D9 No automatic retry of the provider POST in any case, FAILED included. Retries built into the HTTP client are disabled, or a test proves there are none.
+- D10 Final save: a conditional update applied only while the row is still PENDING. If it fails, POST returns 202 with status PENDING and the id. One log line records the internal id, the classified outcome and the provider transaction id if any, without request or response bodies or sensitive data. The log does not replace persistence.
+- D11 Indexes: `(account_id, created_at DESC, id DESC)` and `(created_at DESC, id DESC)`. No index on `status` or `type` without EXPLAIN ANALYZE evidence.
 
 ## 5. Acceptance criteria
-1. A valid CREDIT of 1500.00 MXN with provider 200 APPROVED returns 201, status EXECUTED, `providerTransactionId` and `balanceAfter` from the provider, and is persisted.
-2. A valid DEBIT with a provider 4xx/5xx REJECTED body returns 201 with status REJECTED and `balanceAfter` null, and persists the provider code and message.
-3. `amount` = 1.00, 0.99, 0, or negative returns 422 and the provider is not called.
+1. A valid CREDIT of 1500.00 MXN with a provider 200 valid APPROVED returns 201 and status EXECUTED. `providerTransactionId`, `balanceAfter` and `executedAt` come from the provider, the rejection fields are null, and the row is persisted.
+2. A valid DEBIT with a provider 4xx/5xx valid REJECTED body returns 201 and status REJECTED. `balanceAfter`, `providerTransactionId` and `executedAt` are null, and `rejectionCode` and `rejectionMessage` are persisted and returned.
+3. `amount` = 1.00, 0.99, 0 or negative returns 422 `AMOUNT_TOO_LOW`, and the provider is not called.
 4. `amount` = 1.01 is accepted.
-5. DEBIT `amount` = 10000.00 is accepted. DEBIT 10000.01 returns 422 and the provider is not called.
-6. CREDIT `amount` = 10000.01 and 1000000.00 are accepted.
-7. `currency` other than MXN (e.g. USD) returns 422 and the provider is not called.
-8. Missing or invalid `type`, `accountId`, `amount` or `currency`, or malformed JSON, returns 400 and the provider is not called.
-9. An amount with more than 2 decimals returns 422 and the provider is not called (A1).
-10. The PENDING row is committed before the provider call, and no database transaction is open during the call.
-11. A provider response timeout, a dropped connection or an uninterpretable response results in UNKNOWN and 202.
-12. A failure known to occur before the request left (e.g. connection refused) results in FAILED and 503 with the `id`.
-13. `GET /transactions` without parameters returns the first page ordered by `createdAt` desc, `id` desc.
-14. `GET /transactions` with `accountId`, `status` and `type` returns only matching rows. Filters combine with AND.
-15. An invalid `status`, `type`, `page` or `limit` value returns 400.
-16. No query path loads all rows in memory. Filters and order use indexes.
-17. Monetary values are serialized with scale 2 and never pass through floating point.
+5. A DEBIT of 10000.00 is accepted. A DEBIT of 10000.01 returns 422 `DEBIT_LIMIT_EXCEEDED`, and the provider is not called.
+6. A CREDIT of 10000.01 or 1000000.00 is accepted.
+7. `currency` = `USD` or `mxn` returns 422 `UNSUPPORTED_CURRENCY`, and the provider is not called.
+8. The following return 400, and the provider is not called: a missing or invalid `type` (including `credit`), a missing or blank `accountId` or `currency`, a missing or non-numeric `amount`, malformed JSON, or an unknown request field.
+9. `amount` = 10.001 returns 400 `INVALID_AMOUNT_SCALE`, and the provider is not called. 10.000 and 10.00 are accepted and stored as 10.00.
+10. A CREDIT of 100000000000000000.00 returns 400 `AMOUNT_OUT_OF_RANGE`. 99999999999999999.99 is accepted.
+11. An `accountId` of 65 characters returns 400, and 64 is accepted. A `description` of 256 characters returns 400, and 255 is accepted. An absent or null `description` is stored and returned as null.
+12. The PENDING row is committed before the provider call, and no database transaction is open during the call.
+13. A response slower than the configured response timeout, a dropped connection, or an unparseable body gives UNKNOWN and 202.
+14. A 200 breaking any APPROVED invariant in D6 (status, `transactionId` missing/blank/129 characters, `balance` missing/3 decimals/out of range, `executedAt` missing/invalid) gives UNKNOWN and 202. So does a 201 with an APPROVED body.
+15. A 4xx, 5xx or 429 whose body is empty, non-JSON, has a status other than REJECTED, or has a blank `code` gives UNKNOWN and 202.
+16. A REJECTED body without `message` gives REJECTED with `rejectionMessage` null. A 100-character `code` is stored as its first 64 characters, and a 1000-character `message` as its first 512.
+17. Unknown extra fields in a provider response do not change its classification.
+18. For each candidate in D6 (connection refused, DNS failure, connect timeout), a test with the chosen client shows whether the request reached the server. Only proven cases give FAILED and 503 `PROVIDER_NOT_REACHED` with `transactionId`. The rest give UNKNOWN.
+19. The provider mock records exactly one request for a 5xx, a 429, a response timeout and a dropped connection.
+20. With `Idempotency-Key` K, the first POST creates one row and calls the provider once. A repeat with the same K and content returns the same `id` with the D2 status code, and the provider is not called again.
+21. With the same K, `amount` 1500 then 1500.00, or `description` absent then null, counts as the same content.
+22. The same K with different content returns 409 `IDEMPOTENCY_KEY_REUSED`, and the provider is not called.
+23. Ten concurrent POSTs with the same K and content create exactly one row and one provider call, and every response carries the same `id`.
+24. A repeat while the original is PENDING returns 202 with the PENDING transaction. A repeat of a FAILED original returns 503 again without calling the provider.
+25. An `Idempotency-Key` that is empty, whitespace only, or 65 characters long returns 400, with no row and no provider call. A 64-character key is accepted.
+26. An invalid request carrying K returns 400 or 422 and stores nothing. A later valid request with K executes normally.
+27. When the final save is made to fail, POST returns 202 with status PENDING and the `id`, and the row stays PENDING. One log line contains the internal id, the outcome and the provider transaction id if any, and no bodies.
+28. The final update does not modify a row that is no longer PENDING.
+29. A provider `executedAt` with nanoseconds is stored and returned truncated to microseconds. `createdAt` has at most microsecond precision.
+30. `GET /transactions` without parameters returns at most 20 items ordered by `createdAt` desc, `id` desc.
+31. `accountId`, `status` and `type` filters return only rows matching all given filters.
+32. The following return 400: an invalid `status` or `type`; `page` = 0, -1, `abc` or 2147483648; `limit` = 0 or 101.
+33. With 21 matching rows and `limit` = 20, page 1 has 20 items and `hasNext` true, and page 2 has 1 item and `hasNext` false. A page beyond the last returns 200, empty `items` and `hasNext` false. The response has no total count.
+34. On a synthetic dataset, EXPLAIN ANALYZE shows that the `accountId`-filtered query and the unfiltered query use the D11 indexes. There are no indexes on `status` or `type`.
+35. Monetary values are serialized with scale 2 and never pass through floating point.
+36. A request with `amount` 10.000 reaches the provider mock as `10.00` (A5).
+37. With the database unavailable, POST returns 503 `SERVICE_UNAVAILABLE` without an id, and the provider is not called.
+38. `page` = 2147483647 with `limit` = 100 returns 200 with empty `items` and no overflow error.
 
 ## 6. Edge cases
-- `amount` sent as a string, as `1e3`, or with a trailing zero (`1500.0`).
-- Lowercase `mxn` or `credit` (open question Q1 for currency).
-- `description` absent, empty, or over the limit.
-- Unknown extra JSON fields. PROPOSED DECISION: ignored.
-- A `page` beyond the last page returns an empty `items` list with 200.
+- `amount` sent as a string, as `1e3`, or as `1500.0`.
+- Empty-string `description` (Q11).
 - Many rows with an identical `createdAt` keep a stable order through `id`.
-- Concurrent POSTs with the same `Idempotency-Key` (ADR 0002).
+- Concurrent POSTs with the same `Idempotency-Key` (AC 23).
+- A provider `balance` that is negative is accepted if it fits in `NUMERIC(19,2)`.
 
 ## 7. Failure cases
-- Provider 200 with a missing `transactionId`, `balance` or `status != APPROVED`: UNKNOWN (D6).
-- Provider 4xx/5xx/429 with an empty, HTML or non-REJECTED body: UNKNOWN (D6).
-- Provider slow beyond the response timeout: UNKNOWN.
-- Provider unreachable (connection refused, DNS failure): FAILED.
-- Database unavailable before the PENDING save: 503, and the provider is not called.
-- Final save fails after the provider answered: the row stays PENDING with an uncertain outcome that needs reconciliation (ADR 0001). POST response: open question Q2.
-- The process crashes between the provider call and the final save: the row stays PENDING.
+- Database unavailable before the PENDING insert: 503 `SERVICE_UNAVAILABLE`, and the provider is not called.
+- Process crash between the provider call and the final save: the row stays PENDING and needs manual reconciliation.
+- All provider outcomes: D6, AC 13 to 19.
+- Final save failure: D10, AC 27.
 
-## 8. Open questions
-- Q1: Is lowercase `mxn` accepted and normalized, or rejected?
-- Q2: What does POST return when the final save fails after the provider call?
-- Q3: What does a repeated `Idempotency-Key` return while the original is still PENDING?
-- Q4: Idempotency key scope (global or per `accountId`) and expiry.
-- Q5: Is a mocked provider via WireMock acceptable as both test double and local runtime mock? Needs a dependency approval.
-- Q6: Exact versions of Spring Boot, PostgreSQL and the migration tool.
+## 8. Resolved questions
+Q1 (lowercase currency): D3. Q2 (final save fails): D10. Q3 (PENDING replay): ADR 0002. Q4 (key scope and expiry): ADR 0002. Q5 (WireMock): accepted for provider tests and, in a later phase, as a container-based local mock with JSON mappings; version in ADR 0003. Q7 (connect timeout): D6. Q8 (FAILED and the same key): ADR 0002. Q9 (validation order): D3. Q10 (lowercase type): D3.
+
+## 9. Open questions
+- Q6 PENDING: exact versions (ADR 0003).
+- Q11 PENDING: is an empty `description` stored as `""` or rejected? Is it equivalent to null for the idempotency hash?
+- Q12 PENDING: what POST returns when the conditional final update matches no row (the row is no longer PENDING).
+- Q13 PENDING: synthetic dataset size for AC 34.

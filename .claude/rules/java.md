@@ -11,5 +11,5 @@ paths:
 - Classes in an `application` package import nothing from `api` or `infrastructure` packages.
 - A method annotated `@Transactional`, or anything it calls, never invokes the provider client or any other remote call.
 - JPA `@Entity` classes never appear in controller signatures, request/response DTOs or `api` packages.
-- Every provider HTTP call sets explicit connect and response timeouts.
+- The provider HTTP client takes connect and response timeouts from configuration and has every automatic retry disabled.
 - Do not catch an exception only to log it and continue.
