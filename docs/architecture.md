@@ -2,7 +2,9 @@
 
 Single deployable Spring Boot service on Java 25 with one PostgreSQL database. No CQRS, Kafka, Kubernetes or microservices.
 
-## Layers (packages under the base package, name PENDING)
+## Layers
+
+Base package and groupId are `transactions`; no reverse-domain prefix because the project has no domain to derive one from.
 
 | Layer | Contains | May depend on |
 |---|---|---|
