@@ -42,7 +42,13 @@
       "Bash(git * checkout *)",
       "Bash(rm *)",
       "Bash(find * -delete*)",
-      "Bash(docker compose down *)"
+      "Bash(docker compose down *)",
+      "Edit(/.claude/**)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/scripts/verify.sh)",
+      "Edit(/.gitignore)",
+      "Edit(/.github/workflows/**)",
+      "Bash(gh *)"
     ]
   }
 }

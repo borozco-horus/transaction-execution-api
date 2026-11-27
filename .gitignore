@@ -16,6 +16,11 @@ nbproject/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.jks
+secrets/
 
 # Claude Code personal settings
 .claude/settings.local.json

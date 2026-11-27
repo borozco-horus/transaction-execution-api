@@ -15,7 +15,7 @@ Review:
 2. Scope not requested by the spec: new endpoints, fields, dependencies, behaviors or files.
 3. Tests that would still pass if the behavior were broken: assertions that check nothing, mocks of the unit under test, expected values copied from output, missing negative or boundary cases.
 4. Broken contracts: HTTP request/response shape, status codes, database schema, applied migrations edited, config keys.
-5. Violations of PROPOSED DECISIONS implemented as approved without approval being recorded.
+5. Items marked PENDING in the spec, or decided only in an ADR with status Proposed, implemented as if they were decided.
 
 Each finding has:
 - Location: `path:line`
