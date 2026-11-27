@@ -10,7 +10,7 @@ Clients retry after timeouts or 202/503 responses. Without deduplication, a retr
 - The request is fully validated first. An invalid request stores nothing, including the key.
 - The key scope is global (one unique constraint on the key column). Keys never expire.
 - The key, a SHA-256 hash of the canonical request and the PENDING row are inserted in one atomic statement.
-- The hash is computed over validated, canonical values: `accountId`, `type`, `currency`, `amount` at scale 2 (numerically equal amounts give the same hash), and `description` with absent and `null` treated as equal.
+- The hash is computed over validated, canonical values: `accountId`, `type`, `currency`, `amount` at scale 2 (numerically equal amounts give the same hash), and `description` with absent and `null` treated as equal. An empty string `""` is a distinct value.
 - Only a violation of the key unique constraint triggers a read of the existing row and a hash comparison. The request that inserted the row is the only one that calls the provider.
 - Same key and same hash: return the existing transaction with the status code its current status maps to (spec D2): 201 for EXECUTED/REJECTED, 202 for UNKNOWN/PENDING, 503 for FAILED. No new provider call.
 - Same key and a different hash: 409 ProblemDetail `IDEMPOTENCY_KEY_REUSED`.
@@ -27,6 +27,3 @@ Clients retry after timeouts or 202/503 responses. Without deduplication, a retr
 - Retries with the same key are safe on our side. This does not guarantee exactly-once execution: an UNKNOWN or PENDING outcome stays uncertain at the provider, and requests without a key are not deduplicated.
 - One unique index over a nullable column. PostgreSQL allows multiple NULLs, so keyless requests are unaffected.
 - Keys accumulate forever. Retention is out of scope.
-
-## Open questions
-- Whether an empty-string `description` is equivalent to null for the hash (spec Q11).

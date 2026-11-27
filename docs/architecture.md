@@ -22,8 +22,8 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 1. `api` maps the request and validates the shape (400).
 2. `domain` applies business rules (422).
 3. `application` inserts the PENDING row, with idempotency key and request hash when present, in one atomic insert. On a key unique violation only, it reads the existing row and compares hashes; that request never calls the provider.
-4. The request that inserted the row calls `TransactionProvider` outside any database transaction. The adapter has no automatic retries.
-5. `application` stores the final status with an update conditional on the row still being PENDING.
+4. The request that inserted the row calls `TransactionProvider` outside any database transaction. The adapter has no automatic retries and does not follow redirects.
+5. `application` stores the final status with an update conditional on the row still being PENDING. If no row matches, it re-reads the row and responds from the persisted status (spec D10).
 
 ## Query flow
 `GET /transactions` goes through `application` to a paged repository query (offset, `limit + 1` rows, no count), ordered by `created_at desc, id desc` and backed by the indexes in spec D11.

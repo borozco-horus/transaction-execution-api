@@ -14,16 +14,19 @@ Each transaction causes a side effect at the external provider (balance change).
 | Provider result | Status | POST response |
 |---|---|---|
 | Valid APPROVED (spec D6) | `EXECUTED` (store `providerTransactionId`, `balanceAfter`, `executedAt`) | 201 |
-| Valid REJECTED (spec D6; `code` and `message` truncated to 64/512) | `REJECTED` (`balanceAfter` null) | 201 |
+| Valid REJECTED (spec D6; `\u0000` removed, then `code` and `message` truncated to 64/512 code points) | `REJECTED` (`balanceAfter` null) | 201 |
 | 4xx/5xx/429 without a valid REJECTED body | `UNKNOWN` | 202 |
-| 200 that is not a valid APPROVED, or any other 2xx/3xx | `UNKNOWN` | 202 |
+| 200 that is not a valid APPROVED (including a `transactionId` with `\u0000`), or any other 2xx | `UNKNOWN` | 202 |
+| Any 3xx (redirects are never followed) | `UNKNOWN` | 202 |
+| REJECTED whose `code` is blank after removing `\u0000` | `UNKNOWN` | 202 |
 | Response timeout, dropped connection, unparseable body | `UNKNOWN` | 202 |
 | Proven not sent with the chosen client (candidates: connection refused, DNS failure, connect timeout) | `FAILED` | 503 `PROVIDER_NOT_REACHED` with `transactionId` |
 | Any doubt about whether the request left | `UNKNOWN` | 202 |
-| Final save fails | stays `PENDING`; one log line with internal id, outcome, provider id if any, no bodies | 202 with `PENDING` |
+| Final save fails | stays `PENDING`; one log line with internal id, outcome, provider id if any; no bodies, no `accountId` | 202 with `PENDING` |
+| Final conditional update matches no row | nothing overwritten; row re-read; anomaly logged | per persisted status (spec D2); 202 `PENDING` if the re-read fails or the row is still PENDING |
 | Process crash before the final save | stays `PENDING`, needs reconciliation | none |
 
-5. No automatic retry of the provider POST in any case, `FAILED` included. Retries built into the HTTP client are disabled, or a test proves there are none.
+5. No automatic retry of the provider POST in any case, `FAILED` included. Retries built into the HTTP client are disabled, or a test proves there are none. Redirects are not followed.
 
 ## Alternatives considered
 - Call the provider inside one database transaction: holds a connection during a remote call, and a rollback after approval loses the record of a real side effect.
@@ -40,5 +43,4 @@ Each transaction causes a side effect at the external provider (balance change).
 - The challenge values retries (R15). The README must explain why none are used.
 
 ## Open questions
-- What POST returns when the conditional final update matches no row (spec Q12).
 - Does the provider deduplicate, or offer a status query? If so, retries and automatic reconciliation become possible.

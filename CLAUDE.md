@@ -74,7 +74,7 @@
 ## Guardrail limits (`.claude/settings.json`)
 These rules match command text and file paths. They are not a sandbox. They do not cover:
 - Commands run through `sh -c`, `bash -c`, `eval`, scripts, `make` or absolute binary paths (`/usr/bin/git`).
-- Files read by programs Claude Code cannot analyze (`grep -r`, Python, Maven, tests).
+- Files read or written by programs Claude Code cannot analyze (`grep -r`, Python, Maven, tests). Edit rules cover redirections, `sed` and `tee` only.
 - Secret files with other names: `application-local.yml`, `*.secret`, `credentials.json`, `id_rsa`, `.npmrc`, `*.pfx`.
 - Git global-option forms are covered by `git * <subcommand> *`. Whether the bare form without arguments (`git -C x commit`) matches is inferred, not documented.
 - `git * commit *` / `git * push *` deny rules also block harmless commands containing those words, e.g. `git log --grep commit x`.
