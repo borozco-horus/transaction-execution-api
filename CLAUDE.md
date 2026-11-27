@@ -2,7 +2,7 @@
 
 ## Project facts
 - Purpose: REST API that executes CREDIT/DEBIT transactions against a simulated external provider, persists the outcome and exposes a query endpoint. Coding challenge, 3 calendar days.
-- Stack: Java 25, Spring Boot, Maven, PostgreSQL. Exact versions: PENDING (ADR 0003, do not invent them). Migration tool: PENDING (Flyway proposed).
+- Stack: Java 25, Spring Boot, Maven (wrapper), PostgreSQL, Flyway. Exact versions and the Boot-managed version policy: `docs/adr/0003-technology-stack.md`. Do not change a version without updating that ADR.
 - Requirements: `docs/specs/transaction-execution.md`. Architecture: `docs/architecture.md`. Decisions: `docs/adr/`.
 - Labels in docs: REQUIREMENT (from the challenge), ASSUMPTION, DECISION (accepted), PENDING. Do not implement a PENDING item or a Proposed ADR as if it were decided.
 - Verification entry point: `scripts/verify.sh`. It fails on purpose until `pom.xml` and `mvnw` exist.

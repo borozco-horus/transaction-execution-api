@@ -115,7 +115,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - Final save failure: D10, AC 27.
 
 ## 8. Resolved questions
-Q1 (lowercase currency): D3. Q2 (final save fails): D10. Q3 (PENDING replay): ADR 0002. Q4 (key scope and expiry): ADR 0002. Q5 (WireMock): accepted for provider tests and, in a later phase, as a container-based local mock with JSON mappings; version in ADR 0003. Q7 (connect timeout): D6. Q8 (FAILED and the same key): ADR 0002. Q9 (validation order): D3. Q10 (lowercase type): D3. Q11 (empty description): A3. Q12 (final update matches no row): D10. Q13 (dataset size): AC 34.
+Q1 (lowercase currency): D3. Q2 (final save fails): D10. Q3 (PENDING replay): ADR 0002. Q4 (key scope and expiry): ADR 0002. Q5 (WireMock): accepted for provider tests and, in a later phase, as a container-based local mock with JSON mappings; version in ADR 0003. Q6 (exact versions): ADR 0003. Q7 (connect timeout): D6. Q8 (FAILED and the same key): ADR 0002. Q9 (validation order): D3. Q10 (lowercase type): D3. Q11 (empty description): A3. Q12 (final update matches no row): D10. Q13 (dataset size): AC 34.
 
 ## 9. Open questions
-- Q6 PENDING: exact versions (ADR 0003).
+None.
