@@ -12,18 +12,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest
 class PostgresConnectionIT {
 
-	private final JdbcTemplate jdbcTemplate;
+  private final JdbcTemplate jdbcTemplate;
 
-	@Autowired
-	PostgresConnectionIT(JdbcTemplate jdbcTemplate) {
-		this.jdbcTemplate = jdbcTemplate;
-	}
+  @Autowired
+  PostgresConnectionIT(JdbcTemplate jdbcTemplate) {
+    this.jdbcTemplate = jdbcTemplate;
+  }
 
-	@Test
-	void contextConnectsToPostgres18() {
-		String serverVersion = jdbcTemplate.queryForObject("SHOW server_version", String.class);
+  @Test
+  void contextConnectsToPostgres18() {
+    String serverVersion = jdbcTemplate.queryForObject("SHOW server_version", String.class);
 
-		assertThat(serverVersion).startsWith("18.7");
-	}
-
+    assertThat(serverVersion).startsWith("18.7");
+  }
 }
