@@ -101,6 +101,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 38. `page` = 2147483647 with `limit` = 100 returns 200 with empty `items` and no overflow error.
 39. A `\u0000` in `accountId`, `currency`, `type` or `description` returns 400, and the provider is not called.
 40. A provider 3xx (302, 307) gives UNKNOWN and 202; the redirect target receives no request.
+41. An `amount` that cannot be parsed as a decimal number, such as `1E+2147483648` (exponent beyond the `int` range), returns 400, and the provider is not called.
 
 ## 6. Edge cases
 - `amount` sent as a string, as `1e3`, or as `1500.0`.
