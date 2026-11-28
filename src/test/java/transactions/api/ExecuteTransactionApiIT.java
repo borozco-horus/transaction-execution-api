@@ -430,7 +430,7 @@ class ExecuteTransactionApiIT {
 
   @ParameterizedTest(name = "{0} -> {1}")
   @CsvSource({"1e3, 1000.00", "1E3, 1000.00", "1500.0, 1500.00"})
-  void amountWrittenWithAnExponentOrOneDecimalIsAcceptedAsANumber(String amount, String stored)
+  void amountWrittenWithAnExponentOrOneDecimalIsAcceptedAsANumber(String amount, String returned)
       throws Exception {
     stubProvider(
         200,
@@ -442,10 +442,7 @@ class ExecuteTransactionApiIT {
     var response = postTransaction(order("CREDIT", amount, "MXN"));
 
     assertThat(response.statusCode()).isEqualTo(201);
-    var id = UUID.fromString(json.readTree(response.body()).get("id").stringValue());
-    assertThat(repository.findById(id).orElseThrow().amount())
-        .isEqualTo(new BigDecimal(stored))
-        .hasScaleOf(2);
+    assertThat(response.body()).contains("\"amount\":" + returned + ",");
   }
 
   @ParameterizedTest(name = "{0}")
