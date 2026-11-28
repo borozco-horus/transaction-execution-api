@@ -42,9 +42,17 @@ class QueryTransactionsApiIT {
   private final HttpClient http = HttpClient.newHttpClient();
   private final JsonMapper json = new JsonMapper();
 
-  @LocalServerPort private int port;
-  @Autowired private TransactionRepository repository;
-  @Autowired private JdbcClient jdbc;
+  private final int port;
+  private final TransactionRepository repository;
+  private final JdbcClient jdbc;
+
+  @Autowired
+  QueryTransactionsApiIT(
+      @LocalServerPort int port, TransactionRepository repository, JdbcClient jdbc) {
+    this.port = port;
+    this.repository = repository;
+    this.jdbc = jdbc;
+  }
 
   @AfterEach
   void deleteRows() {

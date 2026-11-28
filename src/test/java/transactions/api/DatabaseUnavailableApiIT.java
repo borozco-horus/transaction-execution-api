@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -57,7 +58,12 @@ class DatabaseUnavailableApiIT {
     PROVIDER.stop();
   }
 
-  @LocalServerPort private int port;
+  private final int port;
+
+  @Autowired
+  DatabaseUnavailableApiIT(@LocalServerPort int port) {
+    this.port = port;
+  }
 
   private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 

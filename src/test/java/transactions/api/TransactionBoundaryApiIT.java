@@ -60,9 +60,17 @@ class TransactionBoundaryApiIT {
 
   private final JsonMapper json = new JsonMapper();
 
-  @LocalServerPort private int port;
-  @Autowired private JdbcClient jdbc;
-  @Autowired private PostgreSQLContainer postgres;
+  private final int port;
+  private final JdbcClient jdbc;
+  private final PostgreSQLContainer postgres;
+
+  @Autowired
+  TransactionBoundaryApiIT(
+      @LocalServerPort int port, JdbcClient jdbc, PostgreSQLContainer postgres) {
+    this.port = port;
+    this.jdbc = jdbc;
+    this.postgres = postgres;
+  }
 
   @AfterEach
   void reset() {

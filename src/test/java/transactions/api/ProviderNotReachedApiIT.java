@@ -39,9 +39,17 @@ class ProviderNotReachedApiIT {
   private final HttpClient http = HttpClient.newHttpClient();
   private final JsonMapper json = new JsonMapper();
 
-  @LocalServerPort private int port;
-  @Autowired private JdbcClient jdbc;
-  @Autowired private TransactionRepository repository;
+  private final int port;
+  private final JdbcClient jdbc;
+  private final TransactionRepository repository;
+
+  @Autowired
+  ProviderNotReachedApiIT(
+      @LocalServerPort int port, JdbcClient jdbc, TransactionRepository repository) {
+    this.port = port;
+    this.jdbc = jdbc;
+    this.repository = repository;
+  }
 
   @AfterEach
   void deleteRows() {
