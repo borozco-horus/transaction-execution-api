@@ -545,6 +545,32 @@ class HttpTransactionProviderIT {
     assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
   }
 
+  // The configured response timeout is the one applied: a 300 ms answer is too slow for a
+  // provider configured with 100 ms and arrives in time for one configured with 1500 ms.
+  @Test
+  @Timeout(10)
+  void configuredResponseTimeoutDecidesWhetherASlowAnswerIsAccepted() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))
+                    .withFixedDelay(300)));
+    var baseUrl = URI.create(wireMock.baseUrl());
+    var impatient =
+        new HttpTransactionProvider(
+            new ProviderProperties(baseUrl, Duration.ofSeconds(2), Duration.ofMillis(100)));
+    var patient =
+        new HttpTransactionProvider(
+            new ProviderProperties(baseUrl, Duration.ofSeconds(2), Duration.ofMillis(1500)));
+
+    assertThat(impatient.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(patient.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
+  }
+
   @ParameterizedTest
   @EnumSource(Fault.class)
   @Timeout(10)
