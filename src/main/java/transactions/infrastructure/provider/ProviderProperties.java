@@ -22,6 +22,9 @@ public record ProviderProperties(
       throw new IllegalArgumentException(
           "transactions.provider.base-url must be an absolute http or https URL");
     }
+    if (baseUrl.getHost() == null) {
+      throw new IllegalArgumentException("transactions.provider.base-url must have a host");
+    }
     requirePositive(connectTimeout, "transactions.provider.connect-timeout");
     requirePositive(responseTimeout, "transactions.provider.response-timeout");
   }

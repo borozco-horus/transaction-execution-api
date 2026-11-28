@@ -72,6 +72,14 @@ class ProviderPropertiesTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"http:foo", "http:///x", "https:///provider"})
+  void startupFailsWithABaseUrlWithoutHost(String baseUrl) {
+    runner
+        .withPropertyValues("transactions.provider.base-url=" + baseUrl)
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {"http://provider.local", "https://provider.local:8443", "HTTPS://p.local"})
   void acceptsAnAbsoluteHttpOrHttpsBaseUrl(String baseUrl) {
