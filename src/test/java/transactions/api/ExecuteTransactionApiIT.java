@@ -7,6 +7,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -26,6 +30,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -572,24 +577,95 @@ class ExecuteTransactionApiIT {
   }
 
   // A database error that is not a connection failure (here a CHECK violation on the PENDING
-  // insert) is not "unavailable" and must not become 503.
+  // insert) is not "unavailable": it is a 500, and PostgreSQL's message, which echoes the row,
+  // must reach neither the response nor any log line.
   @Test
-  void otherDatabaseErrorBeforeTheProviderCallIsNot503() throws Exception {
+  void unexpectedErrorReturns500ProblemAndLogsOnlyTheExceptionType() throws Exception {
+    var accountId = "acct-7Q2X-secret";
+    var amount = "4321.09";
+    var description = "desc-K9Z-secret";
     jdbc.sql(
             "ALTER TABLE transactions ADD CONSTRAINT test_reject_account"
-                + " CHECK (account_id <> 'reject-me')")
+                + " CHECK (account_id <> '"
+                + accountId
+                + "')")
         .update();
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    var root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    root.addAppender(logs);
     try {
-      var response =
-          postTransaction(json.writeValueAsString(validRequest().put("accountId", "reject-me")));
+      var request =
+          validRequest()
+              .put("accountId", accountId)
+              .put("amount", new BigDecimal(amount))
+              .put("description", description);
+
+      var response = postTransaction(json.writeValueAsString(request));
 
       assertThat(response.statusCode()).isEqualTo(500);
-      assertThat(response.body()).doesNotContain("SERVICE_UNAVAILABLE");
+      assertThat(response.headers().firstValue("Content-Type"))
+          .hasValueSatisfying(value -> assertThat(value).startsWith("application/problem+json"));
+      JsonNode body = json.readTree(response.body());
+      assertThat(body.get("status").intValue()).isEqualTo(500);
+      assertThat(body.get("code").stringValue()).isEqualTo("INTERNAL_ERROR");
+      assertThat(body.get("detail").stringValue()).isEqualTo("An unexpected error occurred.");
+      assertThat(response.body())
+          .doesNotContain(accountId, amount, description)
+          .doesNotContain("Exception", "trace", "SQL", "constraint");
       PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
       assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+      assertThat(logs.list)
+          .allSatisfy(
+              event -> assertThat(rendered(event)).doesNotContain(accountId, amount, description));
+      assertThat(logs.list)
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .extracting(ILoggingEvent::getFormattedMessage)
+          .containsExactly(
+              "Unexpected error: errorType=org.springframework.dao.DataIntegrityViolationException");
+      assertThat(logs.list)
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
     } finally {
+      root.detachAppender(logs);
       jdbc.sql("ALTER TABLE transactions DROP CONSTRAINT test_reject_account").update();
     }
+  }
+
+  // The message plus every exception message and stack frame in the cause chain.
+  private static String rendered(ILoggingEvent event) {
+    var text = new StringBuilder(event.getFormattedMessage());
+    for (var proxy = event.getThrowableProxy(); proxy != null; proxy = proxy.getCause()) {
+      text.append('\n').append(proxy.getClassName()).append(": ").append(proxy.getMessage());
+    }
+    return text.toString();
+  }
+
+  @Test
+  void unknownPathIsStill404() throws Exception {
+    var response =
+        http.send(
+            HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/does-not-exist"))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+
+    assertThat(response.statusCode()).isEqualTo(404);
+  }
+
+  @Test
+  void unsupportedMethodIsStill405WithAllowHeader() throws Exception {
+    var response =
+        http.send(
+            HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+                .PUT(HttpRequest.BodyPublishers.ofString("{}"))
+                .header("Content-Type", "application/json")
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+
+    assertThat(response.statusCode()).isEqualTo(405);
+    assertThat(response.headers().firstValue("Allow"))
+        .hasValueSatisfying(allow -> assertThat(allow).contains("POST"));
   }
 
   @Test

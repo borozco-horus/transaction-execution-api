@@ -1,10 +1,13 @@
 package transactions.api;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -16,6 +19,7 @@ import transactions.domain.TransactionViolationException;
 @RestControllerAdvice
 class ApiExceptionHandler {
 
+  private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
   private static final int MAX_FIELD_LENGTH = 64;
 
   @ExceptionHandler(TransactionViolationException.class)
@@ -65,6 +69,25 @@ class ApiExceptionHandler {
     problem.setTitle("Unsupported media type");
     problem.setProperty("code", "UNSUPPORTED_MEDIA_TYPE");
     return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(problem);
+  }
+
+  // Spec D10 and AC 44: only the exception type is logged. Messages from the database or the
+  // driver can echo row values such as accountId, so neither the message nor the trace is kept.
+  @ExceptionHandler(Exception.class)
+  ResponseEntity<Object> unexpected(Exception e) {
+    // Spring's own errors (404, 405, ...) keep their status, headers and body.
+    if (e instanceof ErrorResponse spring) {
+      return ResponseEntity.status(spring.getStatusCode())
+          .headers(spring.getHeaders())
+          .body(spring.getBody());
+    }
+    log.error("Unexpected error: errorType={}", e.getClass().getName());
+    var problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
+    problem.setTitle("Internal error");
+    problem.setProperty("code", "INTERNAL_ERROR");
+    return ResponseEntity.internalServerError().body(problem);
   }
 
   private static String fieldOf(DatabindException e) {
