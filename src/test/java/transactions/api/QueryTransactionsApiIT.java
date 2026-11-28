@@ -307,6 +307,17 @@ class QueryTransactionsApiIT {
   }
 
   @ParameterizedTest
+  @CsvSource({"accountId,%20", "page,%2B1", "page,1e1", "limit,%201"})
+  void rejectsAParameterValueThatBreaksTheValueRules(String name, String value) throws Exception {
+    var response = get("/transactions?" + name + "=" + value);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo(name);
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {"", "%00", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
   void rejectsAnInvalidAccountId(String value) throws Exception {

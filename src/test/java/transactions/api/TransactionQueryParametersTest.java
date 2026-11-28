@@ -71,7 +71,20 @@ class TransactionQueryParametersTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"0", "101", "-1", "", "+1", "1.0", "\u0661", "99999999999999999999"})
+  @ValueSource(
+      strings = {
+        "0",
+        "101",
+        "-1",
+        "",
+        "+1",
+        " 1",
+        "1 ",
+        "1.0",
+        "1e1",
+        "\u0661",
+        "99999999999999999999"
+      })
   void rejectsALimitThatIsNotADigitStringFromOneToOneHundred(String value) {
     assertInvalid("limit", value);
   }
