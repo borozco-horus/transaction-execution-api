@@ -11,6 +11,8 @@ class TransactionQueryParameters {
   private static final int DEFAULT_LIMIT = 20;
 
   private final TransactionFilter filter;
+  private final int page;
+  private final int limit;
 
   TransactionQueryParameters(MultiValueMap<String, String> parameters) {
     var status = parameters.getFirst("status");
@@ -20,6 +22,12 @@ class TransactionQueryParameters {
             parameters.getFirst("accountId"),
             status == null ? null : TransactionStatus.valueOf(status),
             type == null ? null : TransactionType.valueOf(type));
+    this.page = intOrDefault(parameters.getFirst("page"), DEFAULT_PAGE);
+    this.limit = intOrDefault(parameters.getFirst("limit"), DEFAULT_LIMIT);
+  }
+
+  private static int intOrDefault(String value, int fallback) {
+    return value == null ? fallback : Integer.parseInt(value);
   }
 
   TransactionFilter filter() {
@@ -27,10 +35,10 @@ class TransactionQueryParameters {
   }
 
   int page() {
-    return DEFAULT_PAGE;
+    return page;
   }
 
   int limit() {
-    return DEFAULT_LIMIT;
+    return limit;
   }
 }

@@ -173,6 +173,84 @@ class QueryTransactionsApiIT {
         .containsExactly(spaced.id().toString());
   }
 
+  @Test
+  void pagesThroughTheFilteredRows() throws Exception {
+    var matching = new ArrayList<Transaction>();
+    for (int i = 0; i < 21; i++) {
+      matching.add(
+          insertRow(
+              "account-A",
+              TransactionType.CREDIT,
+              false,
+              Instant.parse("2026-11-27T10:00:00Z").plusSeconds(i).toString()));
+      insertRow(
+          "account-B",
+          TransactionType.CREDIT,
+          false,
+          Instant.parse("2026-11-27T10:00:00Z").plusSeconds(i).toString());
+    }
+    var newestFirst = matching.reversed().stream().map(row -> row.id().toString()).toList();
+    var base = "/transactions?accountId=account-A&limit=20&page=";
+
+    var first = json.readTree(get(base + "1").body());
+    var second = json.readTree(get(base + "2").body());
+    var third = get(base + "3");
+
+    assertThat(ids(first.get("items"))).containsExactlyElementsOf(newestFirst.subList(0, 20));
+    assertThat(first.get("hasNext").booleanValue()).isTrue();
+    assertThat(first.get("page").intValue()).isEqualTo(1);
+    assertThat(first.get("limit").intValue()).isEqualTo(20);
+    assertThat(first.propertyNames())
+        .containsExactlyInAnyOrder("items", "page", "limit", "hasNext");
+    assertThat(ids(second.get("items"))).containsExactly(newestFirst.get(20));
+    assertThat(second.get("hasNext").booleanValue()).isFalse();
+    assertThat(second.get("page").intValue()).isEqualTo(2);
+    assertThat(second.get("limit").intValue()).isEqualTo(20);
+    assertThat(third.statusCode()).isEqualTo(200);
+    var beyond = json.readTree(third.body());
+    assertThat(beyond.get("items")).isEmpty();
+    assertThat(beyond.get("hasNext").booleanValue()).isFalse();
+    assertThat(beyond.get("page").intValue()).isEqualTo(3);
+  }
+
+  @Test
+  void theLargestPageNumberWithTheLargestLimitReturnsAnEmptyPage() throws Exception {
+    insertMixedRows();
+
+    var response = get("/transactions?page=2147483647&limit=100");
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("items")).isEmpty();
+    assertThat(body.get("hasNext").booleanValue()).isFalse();
+    assertThat(body.get("page").intValue()).isEqualTo(2147483647);
+    assertThat(body.get("limit").intValue()).isEqualTo(100);
+  }
+
+  @Test
+  void acceptsTheLimitBoundaries() throws Exception {
+    var rows = new ArrayList<Transaction>();
+    for (int i = 0; i < 21; i++) {
+      rows.add(
+          insertRow(
+              "account-A",
+              TransactionType.CREDIT,
+              false,
+              Instant.parse("2026-11-27T10:00:00Z").plusSeconds(i).toString()));
+    }
+    var newestFirst = rows.reversed().stream().map(row -> row.id().toString()).toList();
+
+    var one = json.readTree(get("/transactions?limit=1").body());
+    var hundred = json.readTree(get("/transactions?limit=100").body());
+
+    assertThat(ids(one.get("items"))).containsExactly(newestFirst.get(0));
+    assertThat(one.get("hasNext").booleanValue()).isTrue();
+    assertThat(one.get("limit").intValue()).isEqualTo(1);
+    assertThat(ids(hundred.get("items"))).containsExactlyElementsOf(newestFirst);
+    assertThat(hundred.get("hasNext").booleanValue()).isFalse();
+    assertThat(hundred.get("limit").intValue()).isEqualTo(100);
+  }
+
   // Index 0 to 5 are created one hour apart, oldest first.
   private List<Transaction> insertMixedRows() {
     return List.of(
