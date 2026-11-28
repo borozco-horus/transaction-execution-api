@@ -632,6 +632,87 @@ class ExecuteTransactionApiIT {
     }
   }
 
+  // Spec D10 and AC 27: a failed final save leaves the row PENDING and the answer is 202 PENDING.
+  // The trigger's message carries the accountId, so it must not reach the log.
+  @Test
+  void failedFinalSaveReturns202PendingAndLogsWithoutRowValues() throws Exception {
+    var accountId = "acct-3M8R-secret";
+    var amount = "2468.13";
+    var description = "desc-P4W-secret";
+    stubApproved();
+    jdbc.sql(
+            """
+            CREATE FUNCTION test_block_final_update() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              RAISE EXCEPTION 'final update blocked for %', NEW.account_id;
+            END
+            $$
+            """)
+        .update();
+    jdbc.sql(
+            "CREATE TRIGGER test_block_final_update BEFORE UPDATE ON transactions"
+                + " FOR EACH ROW EXECUTE FUNCTION test_block_final_update()")
+        .update();
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    var root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    root.addAppender(logs);
+    try {
+      var request =
+          validRequest()
+              .put("accountId", accountId)
+              .put("amount", new BigDecimal(amount))
+              .put("description", description);
+
+      var response = postTransaction(json.writeValueAsString(request));
+
+      assertThat(response.statusCode()).isEqualTo(202);
+      assertThat(response.headers().firstValue("Content-Type"))
+          .hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+      JsonNode body = json.readTree(response.body());
+      assertThat(body.get("status").stringValue()).isEqualTo("PENDING");
+      var id = UUID.fromString(body.get("id").stringValue());
+      assertThat(body.get("providerTransactionId").isNull()).isTrue();
+      assertThat(body.get("balanceAfter").isNull()).isTrue();
+      assertThat(body.get("executedAt").isNull()).isTrue();
+      var stored = repository.findById(id).orElseThrow();
+      assertThat(stored.status()).isEqualTo(TransactionStatus.PENDING);
+      assertThat(stored.providerTransactionId()).isNull();
+      PROVIDER.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+      assertThat(logs.list)
+          .allSatisfy(event ->
+              assertThat(rendered(event))
+                  .doesNotContain(accountId, amount, description)
+                  .doesNotContain("final update blocked"));
+      assertThat(logs.list)
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .singleElement()
+          .satisfies(event -> {
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage())
+                .matches(
+                    "Final save failed, transaction stays PENDING: id="
+                        + id
+                        + ", outcome=EXECUTED, providerTransactionId=provider-tx-1,"
+                        + " errorType=[a-zA-Z0-9_.$]+");
+          });
+    } finally {
+      root.detachAppender(logs);
+      jdbc.sql("DROP TRIGGER IF EXISTS test_block_final_update ON transactions").update();
+      jdbc.sql("DROP FUNCTION IF EXISTS test_block_final_update()").update();
+    }
+    assertThat(
+            jdbc.sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'test_block_final_update'")
+                .query(Long.class)
+                .single())
+        .isZero();
+    assertThat(
+            jdbc.sql("SELECT count(*) FROM pg_proc WHERE proname = 'test_block_final_update'")
+                .query(Long.class)
+                .single())
+        .isZero();
+  }
+
   // The message plus every exception message and stack frame in the cause chain.
   private static String rendered(ILoggingEvent event) {
     var text = new StringBuilder(event.getFormattedMessage());
