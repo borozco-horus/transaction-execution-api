@@ -3,8 +3,11 @@ package transactions.api;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import transactions.domain.TransactionViolation;
 import transactions.domain.TransactionViolationException;
 
@@ -18,6 +21,40 @@ class ApiExceptionHandler {
     problem.setTitle("Invalid transaction");
     problem.setProperty("code", e.violation().name());
     return ResponseEntity.status(status).body(problem);
+  }
+
+  @ExceptionHandler(InvalidRequestException.class)
+  ResponseEntity<ProblemDetail> invalidRequest(InvalidRequestException e) {
+    return badRequest(e.code(), e.field());
+  }
+
+  // The body could not be read as a request: report the field when Jackson names one, never the
+  // value or the parser message.
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  ResponseEntity<ProblemDetail> unreadable(HttpMessageNotReadableException e) {
+    return switch (e.getCause()) {
+      case UnrecognizedPropertyException unknown ->
+          badRequest("UNKNOWN_FIELD", unknown.getPropertyName());
+      case DatabindException databind when fieldOf(databind) != null ->
+          badRequest("INVALID_FIELD_VALUE", fieldOf(databind));
+      case null, default -> badRequest("MALFORMED_REQUEST", null);
+    };
+  }
+
+  private static String fieldOf(DatabindException e) {
+    var path = e.getPath();
+    return path.isEmpty() ? null : path.getFirst().getPropertyName();
+  }
+
+  private static ResponseEntity<ProblemDetail> badRequest(String code, String field) {
+    var problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The request is not valid.");
+    problem.setTitle("Invalid request");
+    problem.setProperty("code", code);
+    if (field != null) {
+      problem.setProperty("field", field);
+    }
+    return ResponseEntity.badRequest().body(problem);
   }
 
   // Spec D3: 422 only for business rules R5 to R7; scale and range are request errors.

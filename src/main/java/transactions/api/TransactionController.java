@@ -22,7 +22,11 @@ class TransactionController {
   }
 
   @PostMapping
-  ResponseEntity<Object> execute(@RequestBody ExecuteTransactionRequest request) {
+  ResponseEntity<Object> execute(@RequestBody(required = false) ExecuteTransactionRequest request) {
+    if (request == null) {
+      throw new InvalidRequestException("MALFORMED_REQUEST", null);
+    }
+    request.requireFields();
     var transaction =
         executeTransaction.execute(
             request.accountId(),

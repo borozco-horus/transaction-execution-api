@@ -16,11 +16,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -254,6 +257,117 @@ class ExecuteTransactionApiIT {
     assertThat(repository.findById(id).orElseThrow().amount())
         .isEqualTo(new BigDecimal(stored))
         .hasScaleOf(2);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("malformedRequests")
+  void malformedRequestReturns400ProblemAndStoresNothing(
+      String name, String requestBody, String code, String field) throws Exception {
+    var response = postTransaction(requestBody);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(value -> assertThat(value).startsWith("application/problem+json"));
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").intValue()).isEqualTo(400);
+    assertThat(body.get("code").stringValue()).isEqualTo(code);
+    if (field == null) {
+      assertThat(body.has("field")).isFalse();
+    } else {
+      assertThat(body.get("field").stringValue()).isEqualTo(field);
+    }
+    assertThat(body.has("transactionId")).isFalse();
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  static Stream<Arguments> malformedRequests() {
+    var valid =
+        """
+        "accountId": "account-1", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"\
+        """;
+    return Stream.of(
+        Arguments.of("empty body", "", "MALFORMED_REQUEST", null),
+        Arguments.of("truncated JSON", "{\"accountId\": \"account-1\",", "MALFORMED_REQUEST", null),
+        Arguments.of("not JSON", "not json", "MALFORMED_REQUEST", null),
+        Arguments.of("JSON array", "[]", "MALFORMED_REQUEST", null),
+        Arguments.of("JSON null", "null", "MALFORMED_REQUEST", null),
+        Arguments.of("JSON string", "\"CREDIT\"", "MALFORMED_REQUEST", null),
+        Arguments.of("unknown field", "{" + valid + ", \"extra\": 1}", "UNKNOWN_FIELD", "extra"),
+        Arguments.of(
+            "lowercase type",
+            "{" + valid.replace("\"CREDIT\"", "\"credit\"") + "}",
+            "INVALID_FIELD_VALUE",
+            "type"),
+        Arguments.of(
+            "mixed-case type",
+            "{" + valid.replace("\"CREDIT\"", "\"Credit\"") + "}",
+            "INVALID_FIELD_VALUE",
+            "type"),
+        Arguments.of(
+            "unsupported type",
+            "{" + valid.replace("\"CREDIT\"", "\"TRANSFER\"") + "}",
+            "INVALID_FIELD_VALUE",
+            "type"),
+        Arguments.of(
+            "empty type",
+            "{" + valid.replace("\"CREDIT\"", "\"\"") + "}",
+            "INVALID_FIELD_VALUE",
+            "type"),
+        Arguments.of(
+            "numeric type",
+            "{" + valid.replace("\"CREDIT\"", "1") + "}",
+            "INVALID_FIELD_VALUE",
+            "type"),
+        Arguments.of(
+            "missing accountId",
+            "{\"type\": \"CREDIT\", \"amount\": 1500.00, \"currency\": \"MXN\"}",
+            "MISSING_FIELD",
+            "accountId"),
+        Arguments.of(
+            "null accountId",
+            "{" + valid.replace("\"account-1\"", "null") + "}",
+            "MISSING_FIELD",
+            "accountId"),
+        Arguments.of(
+            "empty accountId",
+            "{" + valid.replace("\"account-1\"", "\"\"") + "}",
+            "MISSING_FIELD",
+            "accountId"),
+        Arguments.of(
+            "blank accountId",
+            "{" + valid.replace("\"account-1\"", "\"   \"") + "}",
+            "MISSING_FIELD",
+            "accountId"),
+        Arguments.of(
+            "missing type",
+            "{\"accountId\": \"account-1\", \"amount\": 1500.00, \"currency\": \"MXN\"}",
+            "MISSING_FIELD",
+            "type"),
+        Arguments.of(
+            "null type", "{" + valid.replace("\"CREDIT\"", "null") + "}", "MISSING_FIELD", "type"),
+        Arguments.of(
+            "missing amount",
+            "{\"accountId\": \"account-1\", \"type\": \"CREDIT\", \"currency\": \"MXN\"}",
+            "MISSING_FIELD",
+            "amount"),
+        Arguments.of(
+            "null amount", "{" + valid.replace("1500.00", "null") + "}", "MISSING_FIELD", "amount"),
+        Arguments.of(
+            "missing currency",
+            "{\"accountId\": \"account-1\", \"type\": \"CREDIT\", \"amount\": 1500.00}",
+            "MISSING_FIELD",
+            "currency"),
+        Arguments.of(
+            "empty currency",
+            "{" + valid.replace("\"MXN\"", "\"\"") + "}",
+            "MISSING_FIELD",
+            "currency"),
+        Arguments.of(
+            "blank currency",
+            "{" + valid.replace("\"MXN\"", "\"  \"") + "}",
+            "MISSING_FIELD",
+            "currency"));
   }
 
   private static String order(String type, String amount, String currency) {
