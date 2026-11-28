@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
+import java.nio.channels.ClosedChannelException;
+import java.nio.channels.UnresolvedAddressException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import org.springframework.http.MediaType;
@@ -64,13 +66,12 @@ public class HttpTransactionProvider implements TransactionProvider {
     }
   }
 
-  // Spec D6: FAILED only where a test proves the request never left. Connection refused and an
-  // unresolvable host surface as ConnectException. A connect timeout is
-  // HttpConnectTimeoutException,
-  // which is not a ConnectException and stays UNKNOWN: this suite has no deterministic test for
-  // it. Response timeouts and dropped connections are UNKNOWN.
-  private static ProviderOutcome notSentOrUnknown(ResourceAccessException e) {
-    if (e.getCause() instanceof ConnectException) {
+  // Spec D6: FAILED only for the causes proven not sent with this client: connection refused
+  // (ClosedChannelException) and an unresolvable host. Anything else is UNKNOWN.
+  static ProviderOutcome notSentOrUnknown(ResourceAccessException e) {
+    if (e.getCause() instanceof ConnectException connect
+        && (connect.getCause() instanceof ClosedChannelException
+            || connect.getCause() instanceof UnresolvedAddressException)) {
       return new ProviderOutcome.NotReached();
     }
     return new ProviderOutcome.Unknown();
