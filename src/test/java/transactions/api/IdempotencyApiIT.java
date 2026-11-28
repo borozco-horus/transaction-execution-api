@@ -431,6 +431,20 @@ class IdempotencyApiIT {
     assertThat(stored).isEqualTo("EXECUTED 1500.00");
   }
 
+  // Spec D8: keys are compared exactly, so keys that differ only in case are different keys.
+  @Test
+  void keysThatDifferOnlyInCaseAreDifferentKeys() throws Exception {
+    stubApproved();
+
+    var lower = postTransaction("key-1", credit("1500.00", "\"Payroll\""));
+    var upper = postTransaction("Key-1", credit("1500.00", "\"Payroll\""));
+
+    assertThat(idOf(upper)).isNotEqualTo(idOf(lower));
+    PROVIDER.verify(2, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    var keys = jdbc.sql("SELECT idempotency_key FROM transactions").query(String.class).list();
+    assertThat(keys).containsExactlyInAnyOrder("key-1", "Key-1");
+  }
+
   private void assertInvalidKey(HttpResponse<String> response) {
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(response.headers().firstValue("Content-Type"))
