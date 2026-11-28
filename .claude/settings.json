@@ -1,6 +1,22 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
+    "allow": [
+      "Bash(git add *)",
+      "Bash(git commit -m *)",
+      "Bash(git fetch *)",
+      "Bash(git switch main)",
+      "Bash(git switch -c *)",
+      "Bash(git pull --ff-only)",
+      "Bash(git push -u origin feat/*)",
+      "Bash(git push -u origin chore/*)",
+      "Bash(git push)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)"
+    ],
     "deny": [
       "Read(.env)",
       "Read(.env.*)",
@@ -10,36 +26,28 @@
       "Read(*.p12)",
       "Read(*.jks)",
       "Read(secrets/**)",
-      "Bash(git commit *)",
-      "Bash(git * commit *)",
-      "Bash(git push *)",
-      "Bash(git * push *)"
+      "Bash(git commit --amend *)",
+      "Bash(git commit --no-verify *)",
+      "Bash(git push --force *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git push -f *)",
+      "Bash(git push origin main*)",
+      "Bash(git push -u origin main*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh repo *)",
+      "Bash(gh api *)"
     ],
     "ask": [
       "Bash(git init *)",
-      "Bash(git * init *)",
-      "Bash(git add *)",
-      "Bash(git * add *)",
       "Bash(git restore *)",
-      "Bash(git * restore *)",
-      "Bash(git switch *)",
-      "Bash(git * switch *)",
       "Bash(git stash *)",
-      "Bash(git * stash *)",
       "Bash(git branch -D *)",
-      "Bash(git * branch -D *)",
       "Bash(git branch --delete *)",
-      "Bash(git * branch --delete *)",
       "Bash(git merge *)",
-      "Bash(git * merge *)",
       "Bash(git rebase *)",
-      "Bash(git * rebase *)",
       "Bash(git reset *)",
-      "Bash(git * reset *)",
       "Bash(git clean *)",
-      "Bash(git * clean *)",
       "Bash(git checkout *)",
-      "Bash(git * checkout *)",
       "Bash(rm *)",
       "Bash(find * -delete*)",
       "Bash(docker compose down *)",
@@ -48,8 +56,7 @@
       "Edit(/scripts/verify.sh)",
       "Edit(/.gitignore)",
       "Edit(/.github/workflows/**)",
-      "Edit(/pom.xml)",
-      "Bash(gh *)"
+      "Edit(/pom.xml)"
     ]
   }
 }
