@@ -1,12 +1,14 @@
 package transactions.api;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.application.ExecuteTransaction;
+import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
 @RestController
@@ -20,7 +22,7 @@ class TransactionController {
   }
 
   @PostMapping
-  ResponseEntity<TransactionResponse> execute(@RequestBody ExecuteTransactionRequest request) {
+  ResponseEntity<Object> execute(@RequestBody ExecuteTransactionRequest request) {
     var transaction =
         executeTransaction.execute(
             request.accountId(),
@@ -28,15 +30,29 @@ class TransactionController {
             request.amount(),
             request.currency(),
             request.description());
-    return ResponseEntity.status(statusFor(transaction.status()))
-        .body(TransactionResponse.from(transaction));
+    var status = statusFor(transaction.status());
+    if (transaction.status() == TransactionStatus.FAILED) {
+      return ResponseEntity.status(status).body(providerNotReached(transaction, status));
+    }
+    return ResponseEntity.status(status).body(TransactionResponse.from(transaction));
+  }
+
+  private static ProblemDetail providerNotReached(Transaction transaction, HttpStatus status) {
+    var problem =
+        ProblemDetail.forStatusAndDetail(
+            status, "The provider was not reached; the transaction was not executed.");
+    problem.setTitle("Provider not reached");
+    problem.setProperty("code", "PROVIDER_NOT_REACHED");
+    problem.setProperty("transactionId", transaction.id());
+    return problem;
   }
 
   // Spec D2.
   private static HttpStatus statusFor(TransactionStatus status) {
     return switch (status) {
-      case EXECUTED, REJECTED, FAILED -> HttpStatus.CREATED;
+      case EXECUTED, REJECTED -> HttpStatus.CREATED;
       case UNKNOWN, PENDING -> HttpStatus.ACCEPTED;
+      case FAILED -> HttpStatus.SERVICE_UNAVAILABLE;
     };
   }
 }
