@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -59,7 +60,12 @@ public class HttpTransactionProvider implements TransactionProvider {
         .contentType(MediaType.APPLICATION_JSON)
         .body(JSON.writeValueAsBytes(request))
         .exchange((req, response) -> {
-          JsonNode body = JSON.readTree(response.getBody());
+          JsonNode body;
+          try {
+            body = JSON.readTree(response.getBody());
+          } catch (JacksonException e) {
+            return new ProviderOutcome.Unknown();
+          }
           if (response.getStatusCode().isError()) {
             return rejected(body);
           }
