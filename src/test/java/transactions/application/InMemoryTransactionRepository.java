@@ -18,6 +18,10 @@ class InMemoryTransactionRepository implements TransactionRepository {
   private boolean updatesMatchNoRow;
   private RuntimeException readFailure;
   private RuntimeException updateFailure;
+  private List<Transaction> foundRows = List.of();
+  private TransactionFilter lastFilter;
+  private long lastOffset;
+  private int lastLimit;
 
   @Override
   public void insert(Transaction pending) {
@@ -67,6 +71,30 @@ class InMemoryTransactionRepository implements TransactionRepository {
       throw readFailure;
     }
     return rows.stream().filter(row -> row.id().equals(id)).findFirst();
+  }
+
+  @Override
+  public List<Transaction> find(TransactionFilter filter, long offset, int limit) {
+    lastFilter = filter;
+    lastOffset = offset;
+    lastLimit = limit;
+    return foundRows;
+  }
+
+  void returnOnFind(List<Transaction> found) {
+    foundRows = found;
+  }
+
+  TransactionFilter lastFilter() {
+    return lastFilter;
+  }
+
+  long lastOffset() {
+    return lastOffset;
+  }
+
+  int lastLimit() {
+    return lastLimit;
   }
 
   void replace(Transaction row) {

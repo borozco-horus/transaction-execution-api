@@ -5,11 +5,13 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import transactions.application.KeyedTransaction;
+import transactions.application.TransactionFilter;
 import transactions.application.TransactionRepository;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
@@ -118,6 +120,22 @@ public class JdbcTransactionRepository implements TransactionRepository {
         .param("id", id)
         .query(JdbcTransactionRepository::mapRow)
         .optional();
+  }
+
+  @Override
+  public List<Transaction> find(TransactionFilter filter, long offset, int limit) {
+    return jdbc.sql(
+            """
+            SELECT id, account_id, type, amount, currency, description, status, created_at,
+              provider_transaction_id, balance_after, executed_at, rejection_code, rejection_message
+            FROM transactions
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit OFFSET :offset
+            """)
+        .param("limit", limit)
+        .param("offset", offset)
+        .query(JdbcTransactionRepository::mapRow)
+        .list();
   }
 
   private static JdbcClient.StatementSpec bindTransaction(
