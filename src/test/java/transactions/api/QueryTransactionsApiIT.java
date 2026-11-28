@@ -16,6 +16,8 @@ import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -249,6 +251,23 @@ class QueryTransactionsApiIT {
     assertThat(ids(hundred.get("items"))).containsExactlyElementsOf(newestFirst);
     assertThat(hundred.get("hasNext").booleanValue()).isFalse();
     assertThat(hundred.get("limit").intValue()).isEqualTo(100);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"status,executed", "type,credit"})
+  void rejectsAnInvalidEnumParameterWithoutQueryingOrEchoingIt(String name, String value)
+      throws Exception {
+    insertMixedRows();
+
+    var response = get("/transactions?" + name + "=" + value);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("application/problem+json");
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo(name);
+    assertThat(response.body()).doesNotContain(value);
   }
 
   // Index 0 to 5 are created one hour apart, oldest first.
