@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -77,7 +78,8 @@ class TransactionOrderTest {
     "DEBIT, 10000.001, USD, INVALID_AMOUNT_SCALE",
     "CREDIT, 100000000000000000.001, USD, INVALID_AMOUNT_SCALE",
     "DEBIT, 100000000000000000.00, USD, AMOUNT_OUT_OF_RANGE",
-    "DEBIT, -1E+30, USD, AMOUNT_OUT_OF_RANGE"
+    "DEBIT, -1E+30, USD, AMOUNT_OUT_OF_RANGE",
+    "DEBIT, -99999999999999999.99, USD, AMOUNT_TOO_LOW"
   })
   void reportsTheFirstViolationInValidationOrder(
       TransactionType type, BigDecimal amount, String currency, TransactionViolation expected) {
@@ -111,5 +113,27 @@ class TransactionOrderTest {
         .isInstanceOfSatisfying(
             TransactionViolationException.class,
             e -> assertThat(e.violation()).isEqualTo(TransactionViolation.AMOUNT_OUT_OF_RANGE));
+  }
+
+  @Test
+  void rejectsNullType() {
+    assertThatThrownBy(() -> new TransactionOrder(null, new BigDecimal("1500.00"), "MXN"))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("type");
+  }
+
+  @Test
+  void rejectsNullAmount() {
+    assertThatThrownBy(() -> new TransactionOrder(TransactionType.CREDIT, null, "MXN"))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("amount");
+  }
+
+  @Test
+  void rejectsNullCurrency() {
+    assertThatThrownBy(
+            () -> new TransactionOrder(TransactionType.CREDIT, new BigDecimal("1500.00"), null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("currency");
   }
 }

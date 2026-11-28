@@ -2,6 +2,7 @@ package transactions.domain;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Objects;
 
 public record TransactionOrder(TransactionType type, BigDecimal amount, String currency) {
 
@@ -12,6 +13,9 @@ public record TransactionOrder(TransactionType type, BigDecimal amount, String c
   private static final String SUPPORTED_CURRENCY = "MXN";
 
   public TransactionOrder {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(amount, "amount");
+    Objects.requireNonNull(currency, "currency");
     // Amounts are never rounded (spec A1): trailing zeros are dropped, any other extra decimal is
     // rejected, so UNNECESSARY below cannot throw.
     if (amount.stripTrailingZeros().scale() > SCALE) {
