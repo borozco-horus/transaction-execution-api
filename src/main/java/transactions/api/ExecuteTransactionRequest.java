@@ -1,18 +1,21 @@
 package transactions.api;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 import transactions.domain.TransactionType;
 
 public record ExecuteTransactionRequest(
-    String accountId,
-    TransactionType type,
-    BigDecimal amount,
-    String currency,
-    String description) {
+    String accountId, String type, BigDecimal amount, String currency, String description) {
 
   // Column lengths of V1, counted in code points as PostgreSQL VARCHAR does.
   static final int MAX_ACCOUNT_ID_LENGTH = 64;
   static final int MAX_DESCRIPTION_LENGTH = 255;
+
+  // Spec D3: enum values match exactly; Jackson's enum reader would trim them first.
+  private static final Set<String> TYPE_NAMES =
+      Arrays.stream(TransactionType.values()).map(Enum::name).collect(Collectors.toSet());
 
   // Spec A3 and D3: required fields are checked here, before any business rule.
   void requireFields() {
@@ -21,13 +24,21 @@ public record ExecuteTransactionRequest(
     if (type == null) {
       throw missing("type");
     }
+    if (!TYPE_NAMES.contains(type)) {
+      throw new InvalidRequestException("INVALID_FIELD_VALUE", "type");
+    }
     if (amount == null) {
       throw missing("amount");
     }
     requireText(currency, "currency");
     if (description != null) {
+      requireNoNul(description, "description");
       requireMaxLength(description, MAX_DESCRIPTION_LENGTH, "description");
     }
+  }
+
+  TransactionType transactionType() {
+    return TransactionType.valueOf(type);
   }
 
   private static void requireMaxLength(String value, int maxLength, String field) {
@@ -37,8 +48,19 @@ public record ExecuteTransactionRequest(
   }
 
   private static void requireText(String value, String field) {
-    if (value == null || value.isBlank()) {
+    if (value == null) {
       throw missing(field);
+    }
+    requireNoNul(value, field);
+    if (value.isBlank()) {
+      throw missing(field);
+    }
+  }
+
+  // Spec D3 and AC 39: PostgreSQL text cannot store U+0000.
+  private static void requireNoNul(String value, String field) {
+    if (value.indexOf('\u0000') >= 0) {
+      throw new InvalidRequestException("INVALID_FIELD_VALUE", field);
     }
   }
 

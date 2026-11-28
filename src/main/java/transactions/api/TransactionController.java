@@ -30,7 +30,7 @@ class TransactionController {
     var transaction =
         executeTransaction.execute(
             request.accountId(),
-            request.type(),
+            request.transactionType(),
             request.amount(),
             request.currency(),
             request.description());

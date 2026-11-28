@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -512,6 +513,62 @@ class ExecuteTransactionApiIT {
         Arguments.of("description of 255", "description", "d".repeat(255)),
         Arguments.of("description of 255 emoji", "description", EMOJI.repeat(255)),
         Arguments.of("empty description", "description", ""));
+  }
+
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("nulCharacters")
+  void nulCharacterInATextFieldReturns400ProblemAndStoresNothing(
+      String field, String position, String value) throws Exception {
+    var requestBody = json.writeValueAsString(validRequest().put(field, value));
+    assertThat(requestBody).contains("\\u0000");
+
+    var response = postTransaction(requestBody);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_FIELD_VALUE");
+    assertThat(body.get("field").stringValue()).isEqualTo(field);
+    assertThat(response.body()).doesNotContain("\\u0000");
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  @ParameterizedTest(name = "[{0}]")
+  @ValueSource(strings = {" CREDIT", "CREDIT ", "\tCREDIT", "\u0000CREDIT", "CREDIT\u0000"})
+  void typeWithSurroundingWhitespaceOrNulIsNotTrimmed(String type) throws Exception {
+    var response = postTransaction(json.writeValueAsString(validRequest().put("type", type)));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_FIELD_VALUE");
+    assertThat(body.get("field").stringValue()).isEqualTo("type");
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  static Stream<Arguments> nulCharacters() {
+    var nul = "\u0000";
+    var values =
+        Map.of(
+            "accountId", "account-1",
+            "currency", "MXN",
+            "description", "Payroll",
+            "type", "CREDIT");
+    return values.entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .flatMap(entry -> {
+          var field = entry.getKey();
+          var value = entry.getValue();
+          var middle = value.length() / 2;
+          return Stream.of(
+              Arguments.of(field, "at the start", nul + value),
+              Arguments.of(
+                  field,
+                  "in the middle",
+                  value.substring(0, middle) + nul + value.substring(middle)),
+              Arguments.of(field, "at the end", value + nul),
+              Arguments.of(field, "alone", nul));
+        });
   }
 
   @Test
