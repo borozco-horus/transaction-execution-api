@@ -22,3 +22,17 @@ jobs:
           java-version: "25"
           cache: maven
       - run: ./scripts/verify.sh
+
+  migrations:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, so the merge base with the target branch is available.
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: ./scripts/check-migrations.sh "$BASE_REF"
