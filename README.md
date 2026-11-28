@@ -164,7 +164,7 @@ $ curl -s -w '\n%{http_code}\n' 'localhost:8080/transactions?status=executed'
 400
 ```
 
-The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{"method": "POST", "url": "/provider/v1/execute"}`) then reported `"count" : 5`: one call for each of the four outcomes and one for the first keyed request. The replay, the 409 and the validation errors made no provider call. With `docker compose stop postgres`, `POST` and `GET` both answered `503` with `"code":"SERVICE_UNAVAILABLE"`. The `POST` took 30 s, which is the default connection-pool timeout (see Known limits).
+The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{"method": "POST", "url": "/provider/v1/execute"}`) then reported `"count" : 5`: one call for each of the four outcomes and one for the first keyed request. The replay, the 409 and the validation errors made no provider call. With `docker compose stop postgres`, `POST` and `GET` both answered `503` with `"code":"SERVICE_UNAVAILABLE"`. Both took 2.0 s, the pool's connection timeout (`spring.datasource.hikari.connection-timeout=2000`). This was re-measured after the timeout was lowered from Hikari's 30 s default.
 
 ## Design decisions
 
@@ -183,7 +183,7 @@ The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{
 - `UNKNOWN` and stale `PENDING` transactions need manual reconciliation. There is no reconciliation job, outbox, retry or circuit breaker.
 - Idempotency keys never expire.
 - Offset pagination limits are described above. A `status` or `type` filter without `accountId` has no dedicated index.
-- With the database down, a request waits for the connection pool's default 30 s timeout before answering 503. The pool is not tuned.
+- The pool waits at most 2 s for a connection. With the database down, a request answers 503 after about 2 s. When the pool is exhausted, a request also fails after 2 s: with 503 before the PENDING insert, or with 202 PENDING if the final save gets no connection (spec D10). The pool size is Hikari's default and is not tuned.
 - No metrics, tracing or health endpoint: Actuator is not included. The compose healthcheck uses `GET /transactions?limit=1`.
 - The provider mock is static: `balance` is always 5500.00 and no account state is kept.
 - The image build skips tests, because they run in `verify.sh`. CI builds the image on pull requests but does not start it.
