@@ -67,6 +67,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
   - `accountId` is matched exactly. An empty or blank value, more than 64 code points (A3) or a `\u0000` character is invalid, because no stored row can match it.
   - A parameter given more than once is invalid, because the intended value cannot be known (as the repeated header in D8).
   - An unknown parameter returns 400, so a misspelled filter never returns unfiltered results (as A8 for body fields). Names are compared exactly.
+  - A query string that cannot be decoded (an invalid percent-encoding such as `%ZZ` or `%`, percent-encoded bytes that are not UTF-8, or a parameter with an empty name) returns 400 ProblemDetail with `code` `MALFORMED_REQUEST` and no `field`, because no parameter name can be trusted.
   - Errors are 400 ProblemDetail with `code` `INVALID_QUERY_PARAMETER` (invalid value or repeated parameter) or `UNKNOWN_QUERY_PARAMETER`, and a `field` property with the parameter name, truncated to 64 code points (D3). The value is never echoed. When several parameters are invalid, only one is reported, and which one is not part of the contract.
 - D8 Optional `Idempotency-Key` header (ADR 0002):
   - The header must appear at most once. A request with more than one `Idempotency-Key` field returns 400, because the intended key cannot be known. A single field is used as received, commas included.
@@ -129,6 +130,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 46. `page` or `limit` that is empty, `+1`, ` 1`, `1.0`, `1e1` or written with non-ASCII digits returns 400 `INVALID_QUERY_PARAMETER`. `page` = `01` returns 200 as page 1.
 47. Any of `accountId`, `status`, `type`, `page` or `limit` given twice returns 400 `INVALID_QUERY_PARAMETER`, even with equal values.
 48. An unknown query parameter (e.g. `accountid` or `foo`) returns 400 `UNKNOWN_QUERY_PARAMETER` with its name in `field`, truncated to 64 code points.
+49. `GET /transactions?accountId=%ZZ`, `?accountId=%`, `?accountId=%C3` and `?=x` return 400 `MALFORMED_REQUEST` without `field`, not 500.
 
 ## 6. Edge cases
 - `amount` sent as a string (AC 42), as `1e3`, or as `1500.0` (AC 43).
@@ -153,4 +155,4 @@ None.
 2026-11-28: D2, D3, D6, D10, A6 and acceptance criteria 42 to 44 were amended during `feat/execute-transaction` and approved by the owner.
 2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, approved 2026-11-28.
 2026-11-28: D8 and acceptance criterion 25 restrict `Idempotency-Key` to printable ASCII 0x21 to 0x7E, at the owner's request; ADR 0002 updated to match.
-2026-11-28: D7 query parameter rules (item shape, digit-only `page` and `limit`, exact filters, `accountId` limits, repeated and unknown parameters, error codes) and acceptance criteria 45 to 48 were added during `feat/transaction-query`, pending owner review.
+2026-11-28: D7 query parameter rules (item shape, digit-only `page` and `limit`, exact filters, `accountId` limits, repeated and unknown parameters, error codes, undecodable query strings) and acceptance criteria 45 to 49 were added during `feat/transaction-query`, pending owner review.
