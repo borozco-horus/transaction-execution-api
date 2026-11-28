@@ -6,7 +6,7 @@ Status: Accepted (2026-11-26)
 Clients retry after timeouts or 202/503 responses. Without deduplication, a retry creates a second transaction and a second provider call (ADR 0001). The challenge does not require idempotency. It is adopted because the domain is financial and high volume.
 
 ## Decision
-- `POST /transactions` accepts an optional `Idempotency-Key` header. If present, it must not be empty or blank and must be at most 64 characters; otherwise 400. No other format rules.
+- `POST /transactions` accepts an optional `Idempotency-Key` header. If present, it must be 1 to 64 characters of printable ASCII (0x21 to 0x7E); otherwise 400. No other format rules. (Character set restricted on 2026-11-28 at the owner's request; see spec D8.)
 - The request is fully validated first. An invalid request stores nothing, including the key.
 - The key scope is global (one unique constraint on the key column). Keys never expire.
 - The key, a SHA-256 hash of the canonical request and the PENDING row are inserted in one atomic statement.

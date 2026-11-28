@@ -63,7 +63,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - D7 GET pagination: offset pagination. `page` is an integer from 1 to 2147483647, default 1. `limit` is from 1 to 100, default 20. The offset is computed as a 64-bit value. Out-of-range or non-numeric values return 400. Order is `createdAt` desc, then `id` desc. Filters combine with AND. The response contains `items`, `page`, `limit` and `hasNext`, computed by fetching `limit + 1` rows. There is no total count.
 - D8 Optional `Idempotency-Key` header (ADR 0002):
   - The header must appear at most once. A request with more than one `Idempotency-Key` field returns 400, because the intended key cannot be known. A single field is used as received, commas included.
-  - Its length is counted in Unicode code points, as `VARCHAR(64)` counts them. Empty or whitespace only (Java `String.isBlank`) and over 64 code points return 400.
+  - The key is 1 to 64 characters, and every character is printable ASCII (0x21 to 0x7E). Any other character (space, tab, control characters, anything outside ASCII), an empty value and more than 64 characters return 400. HTTP header bytes outside ASCII have no single agreed decoding, so they are rejected instead of being interpreted.
   - An invalid key returns 400 ProblemDetail with `code` `INVALID_IDEMPOTENCY_KEY`, without a `field` property and without echoing the value.
   - Validation order: the body checks that return 400 in `api` run first, then the key, then the domain checks (D3 order). The first violation is returned.
   - Keys are compared exactly: case-sensitive, no trimming or normalization beyond what the HTTP server applies to header values.
@@ -98,7 +98,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 22. The same K with different content returns 409 `IDEMPOTENCY_KEY_REUSED`, and the provider is not called.
 23. Against a real PostgreSQL instance, ten POSTs with the same K and content are released together by a barrier. The test asserts exactly one row and exactly one provider call, and every response carries the same `id`. A barrier makes the collision likely but does not guarantee every interleaving is exercised.
 24. A repeat while the original is PENDING returns 202 with the PENDING transaction. A repeat of a FAILED original returns 503 again without calling the provider.
-25. An `Idempotency-Key` that is empty, whitespace only, or 65 characters long returns 400, with no row and no provider call. A 64-character key is accepted.
+25. An `Idempotency-Key` that is empty, whitespace only, 65 characters long, or contains a character outside printable ASCII 0x21 to 0x7E (e.g. an inner space or `é`) returns 400, with no row and no provider call. A 64-character key is accepted, and so are keys using `!` and `~`.
 26. An invalid request carrying K returns 400 or 422 and stores nothing. A later valid request with K executes normally.
 27. When the final save is made to fail, POST returns 202 with status PENDING and the `id`, and the row stays PENDING. One log line contains the internal id, the outcome and the provider transaction id if any, and no bodies and no `accountId`.
 28. The final update does not modify a row that is no longer PENDING. In that case POST responds according to the persisted status and logs the anomaly. If the re-read fails, or the row is PENDING, POST returns 202 PENDING.
@@ -141,3 +141,4 @@ None.
 ## 10. Amendments
 2026-11-28: D2, D3, D6, D10, A6 and acceptance criteria 42 to 44 were amended during `feat/execute-transaction` and approved by the owner.
 2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, pending owner review.
+2026-11-28: D8 and acceptance criterion 25 restrict `Idempotency-Key` to printable ASCII 0x21 to 0x7E, at the owner's request; ADR 0002 updated to match.
