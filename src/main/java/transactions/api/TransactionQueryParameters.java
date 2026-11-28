@@ -2,6 +2,7 @@ package transactions.api;
 
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.Set;
 import org.springframework.util.MultiValueMap;
 import transactions.application.TransactionFilter;
 import transactions.domain.TransactionStatus;
@@ -10,6 +11,9 @@ import transactions.domain.TransactionType;
 class TransactionQueryParameters {
 
   private static final String INVALID_QUERY_PARAMETER = "INVALID_QUERY_PARAMETER";
+  // Spec D7: names are case-sensitive.
+  private static final Set<String> KNOWN_NAMES =
+      Set.of("accountId", "status", "type", "page", "limit");
   private static final int DEFAULT_PAGE = 1;
   private static final int DEFAULT_LIMIT = 20;
   private static final int MAX_LIMIT = 100;
@@ -19,6 +23,11 @@ class TransactionQueryParameters {
   private final int limit;
 
   TransactionQueryParameters(MultiValueMap<String, String> parameters) {
+    for (var name : parameters.keySet()) {
+      if (!KNOWN_NAMES.contains(name)) {
+        throw new InvalidRequestException("UNKNOWN_QUERY_PARAMETER", name);
+      }
+    }
     this.filter =
         new TransactionFilter(
             accountId(single(parameters, "accountId")),

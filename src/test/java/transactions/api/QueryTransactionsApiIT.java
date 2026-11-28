@@ -345,6 +345,29 @@ class QueryTransactionsApiIT {
     assertThat(body.get("field").stringValue()).isEqualTo(query.substring(0, query.indexOf('=')));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"accountid=x", "foo=", "foo"})
+  void rejectsAnUnknownParameter(String query) throws Exception {
+    var response = get("/transactions?" + query);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("application/problem+json");
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("UNKNOWN_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo(query.replaceFirst("=.*", ""));
+  }
+
+  @Test
+  void truncatesALongUnknownParameterNameToSixtyFourCodePoints() throws Exception {
+    var response = get("/transactions?" + "a".repeat(100) + "=x");
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("UNKNOWN_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo("a".repeat(64));
+  }
+
   // Index 0 to 5 are created one hour apart, oldest first.
   private List<Transaction> insertMixedRows() {
     return List.of(

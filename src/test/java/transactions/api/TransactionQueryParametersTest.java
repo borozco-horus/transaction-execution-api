@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import transactions.application.TransactionFilter;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
@@ -154,6 +155,41 @@ class TransactionQueryParametersTest {
     parameters.add("page", "");
 
     assertInvalid("page", parameters);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"accountid", "AccountId", "Status", "TYPE", "foo", "page ", "offset"})
+  void rejectsAnUnknownParameterEvenWithValidOnes(String name) {
+    var parameters = new LinkedMultiValueMap<String, String>();
+    parameters.add("status", "EXECUTED");
+    parameters.add(name, "x");
+    parameters.add("limit", "5");
+
+    assertThatThrownBy(() -> new TransactionQueryParameters(parameters))
+        .isInstanceOfSatisfying(
+            InvalidRequestException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("UNKNOWN_QUERY_PARAMETER");
+              assertThat(e.field()).isEqualTo(name);
+            });
+  }
+
+  @Test
+  void acceptsAllFiveKnownParametersTogether() {
+    var parameters = new LinkedMultiValueMap<String, String>();
+    parameters.add("accountId", "account-1");
+    parameters.add("status", "EXECUTED");
+    parameters.add("type", "DEBIT");
+    parameters.add("page", "2");
+    parameters.add("limit", "5");
+
+    var query = new TransactionQueryParameters(parameters);
+
+    assertThat(query.filter())
+        .isEqualTo(
+            new TransactionFilter("account-1", TransactionStatus.EXECUTED, TransactionType.DEBIT));
+    assertThat(query.page()).isEqualTo(2);
+    assertThat(query.limit()).isEqualTo(5);
   }
 
   @Test
