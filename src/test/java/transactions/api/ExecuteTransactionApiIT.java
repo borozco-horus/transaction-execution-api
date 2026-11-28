@@ -367,7 +367,98 @@ class ExecuteTransactionApiIT {
             "blank currency",
             "{" + valid.replace("\"MXN\"", "\"  \"") + "}",
             "MISSING_FIELD",
-            "currency"));
+            "currency"),
+        Arguments.of(
+            "amount as string",
+            "{" + valid.replace("1500.00", "\"1500.00\"") + "}",
+            "INVALID_FIELD_VALUE",
+            "amount"),
+        Arguments.of(
+            "amount as boolean",
+            "{" + valid.replace("1500.00", "true") + "}",
+            "INVALID_FIELD_VALUE",
+            "amount"),
+        Arguments.of(
+            "numeric accountId",
+            "{" + valid.replace("\"account-1\"", "123") + "}",
+            "INVALID_FIELD_VALUE",
+            "accountId"),
+        Arguments.of(
+            "boolean accountId",
+            "{" + valid.replace("\"account-1\"", "true") + "}",
+            "INVALID_FIELD_VALUE",
+            "accountId"),
+        Arguments.of(
+            "numeric currency",
+            "{" + valid.replace("\"MXN\"", "1") + "}",
+            "INVALID_FIELD_VALUE",
+            "currency"),
+        Arguments.of(
+            "numeric description",
+            "{" + valid + ", \"description\": 5}",
+            "INVALID_FIELD_VALUE",
+            "description"),
+        Arguments.of(
+            "decimal description",
+            "{" + valid + ", \"description\": 1.5}",
+            "INVALID_FIELD_VALUE",
+            "description"),
+        Arguments.of(
+            "exponent beyond int",
+            "{" + valid.replace("1500.00", "1E+2147483648") + "}",
+            "INVALID_FIELD_VALUE",
+            "amount"),
+        Arguments.of(
+            "duplicate key", "{" + valid + ", \"amount\": 1.00}", "MALFORMED_REQUEST", null),
+        Arguments.of(
+            "long unknown field",
+            "{" + valid + ", \"" + "x".repeat(100) + "\": 1}",
+            "UNKNOWN_FIELD",
+            "x".repeat(64)));
+  }
+
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({"1e3, 1000.00", "1E3, 1000.00", "1500.0, 1500.00"})
+  void amountWrittenWithAnExponentOrOneDecimalIsAcceptedAsANumber(String amount, String stored)
+      throws Exception {
+    stubProvider(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED",
+         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}
+        """);
+
+    var response = postTransaction(order("CREDIT", amount, "MXN"));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    var id = UUID.fromString(json.readTree(response.body()).get("id").stringValue());
+    assertThat(repository.findById(id).orElseThrow().amount())
+        .isEqualTo(new BigDecimal(stored))
+        .hasScaleOf(2);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(
+      value = {"text/plain", "application/xml", "NONE"},
+      nullValues = "NONE")
+  void nonJsonContentTypeReturns415ProblemAndStoresNothing(String contentType) throws Exception {
+    var builder =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+            .POST(HttpRequest.BodyPublishers.ofString(order("CREDIT", "1500.00", "MXN")));
+    if (contentType != null) {
+      builder.header("Content-Type", contentType);
+    }
+
+    var response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+
+    assertThat(response.statusCode()).isEqualTo(415);
+    assertThat(response.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(value -> assertThat(value).startsWith("application/problem+json"));
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").intValue()).isEqualTo(415);
+    assertThat(body.get("code").stringValue()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
   }
 
   private static String order(String type, String amount, String currency) {

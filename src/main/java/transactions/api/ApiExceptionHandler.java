@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tools.jackson.databind.DatabindException;
@@ -13,6 +14,8 @@ import transactions.domain.TransactionViolationException;
 
 @RestControllerAdvice
 class ApiExceptionHandler {
+
+  private static final int MAX_FIELD_LENGTH = 64;
 
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
@@ -41,6 +44,16 @@ class ApiExceptionHandler {
     };
   }
 
+  @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+  ResponseEntity<ProblemDetail> unsupportedMediaType(HttpMediaTypeNotSupportedException e) {
+    var problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The request body must be application/json.");
+    problem.setTitle("Unsupported media type");
+    problem.setProperty("code", "UNSUPPORTED_MEDIA_TYPE");
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(problem);
+  }
+
   private static String fieldOf(DatabindException e) {
     var path = e.getPath();
     return path.isEmpty() ? null : path.getFirst().getPropertyName();
@@ -52,9 +65,16 @@ class ApiExceptionHandler {
     problem.setTitle("Invalid request");
     problem.setProperty("code", code);
     if (field != null) {
-      problem.setProperty("field", field);
+      problem.setProperty("field", truncate(field));
     }
     return ResponseEntity.badRequest().body(problem);
+  }
+
+  // Spec D3: a field name comes from the client, so it is cut to 64 code points.
+  private static String truncate(String field) {
+    return field.codePointCount(0, field.length()) <= MAX_FIELD_LENGTH
+        ? field
+        : field.substring(0, field.offsetByCodePoints(0, MAX_FIELD_LENGTH));
   }
 
   // Spec D3: 422 only for business rules R5 to R7; scale and range are request errors.
