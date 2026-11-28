@@ -19,6 +19,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -159,6 +161,106 @@ class ExecuteTransactionApiIT {
     var stored = repository.findById(UUID.fromString(body.get("id").stringValue())).orElseThrow();
     assertThat(stored.status()).isEqualTo(TransactionStatus.UNKNOWN);
     PROVIDER.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  @ParameterizedTest(name = "{0} {1} {2} -> {3}")
+  @CsvSource({
+    "CREDIT, 1.00, MXN, AMOUNT_TOO_LOW",
+    "DEBIT, 0.99, MXN, AMOUNT_TOO_LOW",
+    "CREDIT, 0, MXN, AMOUNT_TOO_LOW",
+    "DEBIT, -5.00, MXN, AMOUNT_TOO_LOW",
+    "DEBIT, 10000.01, MXN, DEBIT_LIMIT_EXCEEDED",
+    "CREDIT, 1500.00, mxn, UNSUPPORTED_CURRENCY",
+    "DEBIT, 1500.00, USD, UNSUPPORTED_CURRENCY"
+  })
+  void businessRuleViolationReturns422ProblemAndStoresNothing(
+      String type, String amount, String currency, String code) throws Exception {
+    var response = postTransaction(order(type, amount, currency));
+
+    assertThat(response.statusCode()).isEqualTo(422);
+    assertThat(response.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(value -> assertThat(value).startsWith("application/problem+json"));
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").intValue()).isEqualTo(422);
+    assertThat(body.get("code").stringValue()).isEqualTo(code);
+    assertThat(body.has("transactionId")).isFalse();
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  @ParameterizedTest(name = "{0} {1}")
+  @CsvSource({
+    "CREDIT, 1.01",
+    "DEBIT, 1.01",
+    "DEBIT, 10000.00",
+    "CREDIT, 10000.01",
+    "CREDIT, 1000000.00"
+  })
+  void amountsInsideTheBusinessRulesAreExecuted(String type, String amount) throws Exception {
+    stubProvider(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED",
+         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}
+        """);
+
+    var response = postTransaction(order(type, amount, "MXN"));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    assertThat(json.readTree(response.body()).get("status").stringValue()).isEqualTo("EXECUTED");
+    PROVIDER.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({
+    "1.001, INVALID_AMOUNT_SCALE",
+    "100.123, INVALID_AMOUNT_SCALE",
+    "1.0000000001, INVALID_AMOUNT_SCALE",
+    "100000000000000000.00, AMOUNT_OUT_OF_RANGE",
+    "-100000000000000000.00, AMOUNT_OUT_OF_RANGE",
+    "100000000000000000.001, INVALID_AMOUNT_SCALE"
+  })
+  void amountScaleOrRangeViolationReturns400ProblemAndStoresNothing(String amount, String code)
+      throws Exception {
+    var response = postTransaction(order("CREDIT", amount, "MXN"));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(value -> assertThat(value).startsWith("application/problem+json"));
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").intValue()).isEqualTo(400);
+    assertThat(body.get("code").stringValue()).isEqualTo(code);
+    assertThat(body.has("transactionId")).isFalse();
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({"99999999999999999.99, 99999999999999999.99", "10.000, 10.00", "10.00, 10.00"})
+  void amountAtTheScaleAndRangeLimitsIsExecutedAndStoredWithScaleTwo(String amount, String stored)
+      throws Exception {
+    stubProvider(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED",
+         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}
+        """);
+
+    var response = postTransaction(order("CREDIT", amount, "MXN"));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    assertThat(response.body()).contains("\"amount\":" + stored + ",");
+    var id = UUID.fromString(json.readTree(response.body()).get("id").stringValue());
+    assertThat(repository.findById(id).orElseThrow().amount())
+        .isEqualTo(new BigDecimal(stored))
+        .hasScaleOf(2);
+  }
+
+  private static String order(String type, String amount, String currency) {
+    return """
+    {"accountId": "account-1", "type": "%s", "amount": %s, "currency": "%s"}
+    """
+        .formatted(type, amount, currency);
   }
 
   private static void stubProvider(int httpStatus, String body) {
