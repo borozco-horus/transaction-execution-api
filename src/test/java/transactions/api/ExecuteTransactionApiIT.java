@@ -118,6 +118,66 @@ class ExecuteTransactionApiIT {
     assertThat(stored.createdAt()).isEqualTo(Instant.parse(body.get("createdAt").stringValue()));
   }
 
+  @Test
+  void rejectedDebitReturns201WithTheRejectionAndStoresIt() throws Exception {
+    stubProvider(
+        422,
+        """
+        {"status": "REJECTED", "code": "INSUFFICIENT_FUNDS", "message": "Balance too low"}
+        """);
+
+    var response = postTransaction(debit());
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").stringValue()).isEqualTo("REJECTED");
+    assertThat(body.get("rejectionCode").stringValue()).isEqualTo("INSUFFICIENT_FUNDS");
+    assertThat(body.get("rejectionMessage").stringValue()).isEqualTo("Balance too low");
+    assertThat(body.get("providerTransactionId").isNull()).isTrue();
+    assertThat(body.get("balanceAfter").isNull()).isTrue();
+    assertThat(body.get("executedAt").isNull()).isTrue();
+    var stored = repository.findById(UUID.fromString(body.get("id").stringValue())).orElseThrow();
+    assertThat(stored.status()).isEqualTo(TransactionStatus.REJECTED);
+    assertThat(stored.rejectionCode()).isEqualTo("INSUFFICIENT_FUNDS");
+    assertThat(stored.rejectionMessage()).isEqualTo("Balance too low");
+  }
+
+  @Test
+  void unknownOutcomeReturns202AndStoresIt() throws Exception {
+    stubProvider(500, "<html>Internal Server Error</html>");
+
+    var response = postTransaction(debit());
+
+    assertThat(response.statusCode()).isEqualTo(202);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").stringValue()).isEqualTo("UNKNOWN");
+    assertThat(body.get("providerTransactionId").isNull()).isTrue();
+    assertThat(body.get("balanceAfter").isNull()).isTrue();
+    assertThat(body.get("executedAt").isNull()).isTrue();
+    assertThat(body.get("rejectionCode").isNull()).isTrue();
+    assertThat(body.get("rejectionMessage").isNull()).isTrue();
+    var stored = repository.findById(UUID.fromString(body.get("id").stringValue())).orElseThrow();
+    assertThat(stored.status()).isEqualTo(TransactionStatus.UNKNOWN);
+    PROVIDER.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  private static void stubProvider(int httpStatus, String body) {
+    PROVIDER.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(httpStatus)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(body)));
+  }
+
+  private static String debit() {
+    return """
+    {"accountId": "account-1", "type": "DEBIT", "amount": 250.50,
+     "currency": "MXN", "description": "Rent"}
+    """;
+  }
+
   private HttpResponse<String> postTransaction(String body)
       throws IOException, InterruptedException {
     var request =

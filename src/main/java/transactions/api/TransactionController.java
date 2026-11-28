@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.application.ExecuteTransaction;
+import transactions.domain.TransactionStatus;
 
 @RestController
 @RequestMapping("/transactions")
@@ -27,6 +28,15 @@ class TransactionController {
             request.amount(),
             request.currency(),
             request.description());
-    return ResponseEntity.status(HttpStatus.CREATED).body(TransactionResponse.from(transaction));
+    return ResponseEntity.status(statusFor(transaction.status()))
+        .body(TransactionResponse.from(transaction));
+  }
+
+  // Spec D2.
+  private static HttpStatus statusFor(TransactionStatus status) {
+    return switch (status) {
+      case EXECUTED, REJECTED, FAILED -> HttpStatus.CREATED;
+      case UNKNOWN, PENDING -> HttpStatus.ACCEPTED;
+    };
   }
 }
