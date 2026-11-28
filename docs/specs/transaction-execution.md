@@ -37,6 +37,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable. Properties: `transactions.provider.base-url` (required, absolute `http` or `https` URL that must have a host; set from `PROVIDER_BASE_URL`), `transactions.provider.connect-timeout` (default `2s`) and `transactions.provider.response-timeout` (default `5s`), both positive. The application does not start if any of them is invalid.
 - A7 DECISION: `createdAt` and `executedAt` are truncated (not rounded) to microseconds.
 - A8 DECISION: Unknown JSON fields in the request are rejected (400). Unknown fields in provider responses are ignored.
+- A9 DECISION: The idempotency request hash (ADR 0002) is SHA-256 over the canonical fields in the order `accountId`, `type`, `amount`, `currency`, `description`. Each field is written as its UTF-8 byte length (4-byte big-endian signed integer) followed by its UTF-8 bytes; `amount` is the plain string at scale 2 (`1500.00`); a `null` `description` is written as length -1 with no bytes, so it differs from `""`. The hash is stored as `BYTEA` of exactly 32 bytes. The key column is `VARCHAR(64)` with a unique constraint; key and hash are both null or both set. Keys never expire, so this encoding must not change while stored keys exist.
 
 ## 4. Decisions (Accepted)
 - D1 Statuses: `PENDING`, `EXECUTED`, `REJECTED`, `UNKNOWN`, `FAILED`. Flow and mapping in ADR 0001.
@@ -60,7 +61,14 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
   - Any unexpected `RuntimeException` from the provider adapter after the PENDING insert is UNKNOWN, because the request may already have reached the provider. Only the exception type is logged (D10).
   - Response timeout, dropped connection or unparseable body: UNKNOWN.
 - D7 GET pagination: offset pagination. `page` is an integer from 1 to 2147483647, default 1. `limit` is from 1 to 100, default 20. The offset is computed as a 64-bit value. Out-of-range or non-numeric values return 400. Order is `createdAt` desc, then `id` desc. Filters combine with AND. The response contains `items`, `page`, `limit` and `hasNext`, computed by fetching `limit + 1` rows. There is no total count.
-- D8 Optional `Idempotency-Key` header (ADR 0002).
+- D8 Optional `Idempotency-Key` header (ADR 0002):
+  - The header must appear at most once. A request with more than one `Idempotency-Key` field returns 400, because the intended key cannot be known. A single field is used as received, commas included.
+  - Its length is counted in Unicode code points, as `VARCHAR(64)` counts them. Empty or whitespace only (Java `String.isBlank`) and over 64 code points return 400.
+  - An invalid key returns 400 ProblemDetail with `code` `INVALID_IDEMPOTENCY_KEY`, without a `field` property and without echoing the value.
+  - Validation order: the body checks that return 400 in `api` run first, then the key, then the domain checks (D3 order). The first violation is returned.
+  - Keys are compared exactly: case-sensitive, no trimming or normalization beyond what the HTTP server applies to header values.
+  - `409` `IDEMPOTENCY_KEY_REUSED` carries no transaction id and no stored values: the key scope is global and there is no authentication, so it must not reveal another request's transaction.
+  - A replay returns the same body shape as an original request with the persisted status: the transaction for 201 and 202, and the `PROVIDER_NOT_REACHED` problem with `transactionId` for FAILED.
 - D9 No automatic retry of the provider POST in any case, FAILED included. Retries built into the HTTP client are disabled, or a test proves there are none. Redirect following is disabled (D6).
 - D10 Final save: a conditional update applied only while the row is still PENDING. If it fails, POST returns 202 with status PENDING and the id. If it matches no row, nothing is overwritten: the row is re-read and POST responds according to the persisted status (D2), and the anomaly is logged. If the re-read fails or the row is still PENDING, POST returns 202 PENDING. Log lines record the internal id, the classified outcome and the provider transaction id if any. They never contain `accountId`, request or response bodies, or other sensitive data. Logs do not replace persistence. An unexpected error (AC 44) is logged with the exception type only, without message, stack trace or values: database and driver messages can echo row values such as `accountId`. Losing the message and trace is a deliberate trade-off against easier debugging.
 - D11 Indexes: `(account_id, created_at DESC, id DESC)` and `(created_at DESC, id DESC)`. No index on `status` or `type` without EXPLAIN ANALYZE evidence.
@@ -132,3 +140,4 @@ None.
 
 ## 10. Amendments
 2026-11-28: D2, D3, D6, D10, A6 and acceptance criteria 42 to 44 were amended during `feat/execute-transaction` and approved by the owner.
+2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, pending owner review.
