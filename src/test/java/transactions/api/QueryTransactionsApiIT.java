@@ -326,6 +326,25 @@ class QueryTransactionsApiIT {
     assertThat(idsOf("/transactions?accountId=" + accountId)).containsExactly(row.id().toString());
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "status=EXECUTED&status=EXECUTED",
+        "accountId=a&accountId=b",
+        "page=1&page=2",
+        "page=1&page="
+      })
+  void rejectsARepeatedParameter(String query) throws Exception {
+    var response = get("/transactions?" + query);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("application/problem+json");
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo(query.substring(0, query.indexOf('=')));
+  }
+
   // Index 0 to 5 are created one hour apart, oldest first.
   private List<Transaction> insertMixedRows() {
     return List.of(

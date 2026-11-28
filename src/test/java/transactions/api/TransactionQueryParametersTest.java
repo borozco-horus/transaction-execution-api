@@ -126,6 +126,36 @@ class TransactionQueryParametersTest {
     assertThat(parameters.filter().accountId()).isNull();
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "accountId,a,a",
+    "accountId,a,b",
+    "status,EXECUTED,EXECUTED",
+    "status,EXECUTED,PENDING",
+    "type,CREDIT,CREDIT",
+    "type,CREDIT,DEBIT",
+    "page,1,1",
+    "page,1,2",
+    "limit,1,1",
+    "limit,1,2",
+  })
+  void rejectsAParameterGivenTwice(String name, String first, String second) {
+    var parameters = new LinkedMultiValueMap<String, String>();
+    parameters.add(name, first);
+    parameters.add(name, second);
+
+    assertInvalid(name, parameters);
+  }
+
+  @Test
+  void rejectsAParameterRepeatedWithAnEmptySecondValue() {
+    var parameters = new LinkedMultiValueMap<String, String>();
+    parameters.add("page", "1");
+    parameters.add("page", "");
+
+    assertInvalid("page", parameters);
+  }
+
   @Test
   void anAbsentStatusAndTypeMeanNoFilter() {
     var parameters = new TransactionQueryParameters(new LinkedMultiValueMap<>());
@@ -135,7 +165,11 @@ class TransactionQueryParametersTest {
   }
 
   private static void assertInvalid(String name, String value) {
-    assertThatThrownBy(() -> new TransactionQueryParameters(parameters(name, value)))
+    assertInvalid(name, parameters(name, value));
+  }
+
+  private static void assertInvalid(String name, MultiValueMap<String, String> parameters) {
+    assertThatThrownBy(() -> new TransactionQueryParameters(parameters))
         .isInstanceOfSatisfying(
             InvalidRequestException.class,
             e -> {

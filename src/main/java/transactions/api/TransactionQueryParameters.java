@@ -21,11 +21,23 @@ class TransactionQueryParameters {
   TransactionQueryParameters(MultiValueMap<String, String> parameters) {
     this.filter =
         new TransactionFilter(
-            accountId(parameters.getFirst("accountId")),
-            enumValue(parameters.getFirst("status"), TransactionStatus.class, "status"),
-            enumValue(parameters.getFirst("type"), TransactionType.class, "type"));
-    this.page = number(parameters.getFirst("page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
-    this.limit = number(parameters.getFirst("limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
+            accountId(single(parameters, "accountId")),
+            enumValue(single(parameters, "status"), TransactionStatus.class, "status"),
+            enumValue(single(parameters, "type"), TransactionType.class, "type"));
+    this.page = number(single(parameters, "page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
+    this.limit = number(single(parameters, "limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
+  }
+
+  // Spec D7: a parameter given more than once is invalid, even with equal values.
+  private static String single(MultiValueMap<String, String> parameters, String name) {
+    var values = parameters.get(name);
+    if (values == null) {
+      return null;
+    }
+    if (values.size() > 1) {
+      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, name);
+    }
+    return values.getFirst();
   }
 
   // Spec D7: same limits as the accountId of a request, counted in code points; PostgreSQL text
