@@ -26,6 +26,10 @@ Sources consulted on 2026-11-26 (Maven Central metadata read at 2026-11-27T01:31
 | Spotless Maven plugin | 3.12.0 | no | Maven Central; plugin-maven CHANGES (2026-11-21) |
 | google-java-format (via Spotless) | 2.0.0 | no | GitHub release v2.0.0; Spotless 3.11.0 default |
 | Compiler / Surefire / Failsafe plugins | 3.16.0 / 3.6.1 / 3.6.1 | yes | Boot 4.2.0 BOM |
+| Build image | `eclipse-temurin:25-jdk-noble@sha256:4ddc1a8bdaf283421df5487411aff10b797ccf1e06a339041005114c8f489b5c` | n/a | Docker Hub official image; digest of the multi-platform index read with `docker buildx imagetools inspect` on 2026-11-28 |
+| Runtime image | `eclipse-temurin:25-jre-noble@sha256:f3dd0838e69b881cc382237d5901e74ae3705b1056ad964b2e0e523b174fef99` (OpenJDK 25.0.5.1 LTS) | n/a | Same source and date |
+| PostgreSQL image (compose) | `postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | n/a | Same source and date; same 18.7 tag as Testcontainers |
+| WireMock image (compose provider mock) | `wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3` | n/a | Same source and date; same version as the test library |
 
 No exceptions to Boot-managed versions.
 
@@ -81,6 +85,11 @@ Decision: Spring `RestClient` over `JdkClientHttpRequestFactory` (the JDK `java.
 - The JDK client takes a connect timeout and a response (read) timeout from configuration and is built with `HttpClient.Redirect.NEVER` (spec D9). That it sends the POST only once and follows no redirect is proven by WireMock tests, not assumed.
 - `wiremock-standalone` instead of `org.wiremock:wiremock`: the latter depends on Jetty 11.0.26 (its 3.13.2 POM), while the Boot 4.2.0 BOM manages Jetty 12.1.15 and would override it. The standalone artifact shades its Jetty, and `dependency:tree` shows no `org.eclipse.jetty` artifact on the classpath.
 - The WireMock Spring Boot integration is not used (see Risks).
+
+## Container images (2026-11-28)
+- Images are pinned by tag and index digest, so a re-pushed tag cannot change a build. Updating an image means updating its digest here and in `Dockerfile` or `compose.yaml`.
+- The JDK image has no `unzip`. Without it `mvnw` downloads the `.tar.gz` distribution, which fails the zip's `distributionSha256Sum`, so the build stage installs `unzip` from the Ubuntu archive (unpinned package, build stage only; it is not in the runtime image).
+- The runtime image runs as a dedicated system user `app`. The WireMock image runs as root by default; compose runs it as `65534:65534` with the mappings mounted read-only, which it was tested with.
 
 ## Maven distribution checksum
 `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` (documented property). Apache publishes SHA-512 and a PGP signature, not SHA-256 (Central has `.sha512` and `.asc`, `.sha256` returns 404). Procedure: download `apache-maven-3.10.2-bin.zip`, verify it against the official `.sha512` from downloads.apache.org and Maven Central, then compute its SHA-256. The SHA-256 is derived locally, not published.
