@@ -453,6 +453,28 @@ class HttpTransactionProviderIT {
     assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
   }
 
+  @Test
+  @Timeout(10)
+  void bodySlowerThanTheResponseTimeoutIsUnknownAndRequestedOnce() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))
+                    .withChunkedDribbleDelay(10, 3_000)));
+
+    var started = System.nanoTime();
+    var outcome = shortTimeoutProvider(URI.create(wireMock.baseUrl())).execute(pending());
+    var elapsed = Duration.ofNanos(System.nanoTime() - started);
+
+    wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
+  }
+
   @ParameterizedTest
   @EnumSource(Fault.class)
   @Timeout(10)
