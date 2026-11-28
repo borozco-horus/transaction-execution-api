@@ -1,0 +1,100 @@
+package transactions.infrastructure.provider;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URI;
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.support.PropertiesLoaderUtils;
+
+class ProviderPropertiesTest {
+
+  private static final String BASE_URL =
+      "transactions.provider.base-url=http://provider.local:8089";
+
+  private final ApplicationContextRunner runner =
+      new ApplicationContextRunner().withUserConfiguration(ProviderConfiguration.class);
+
+  @Test
+  void timeoutsDefaultToTwoAndFiveSeconds() {
+    runner
+        .withPropertyValues(BASE_URL)
+        .run(context ->
+            assertThat(context.getBean(ProviderProperties.class))
+                .isEqualTo(
+                    new ProviderProperties(
+                        URI.create("http://provider.local:8089"),
+                        Duration.ofSeconds(2),
+                        Duration.ofSeconds(5))));
+  }
+
+  @Test
+  void configuredValuesOverrideTheDefaults() {
+    runner
+        .withPropertyValues(
+            BASE_URL,
+            "transactions.provider.connect-timeout=250ms",
+            "transactions.provider.response-timeout=1500ms")
+        .run(context ->
+            assertThat(context.getBean(ProviderProperties.class))
+                .isEqualTo(
+                    new ProviderProperties(
+                        URI.create("http://provider.local:8089"),
+                        Duration.ofMillis(250),
+                        Duration.ofMillis(1500))));
+  }
+
+  @Test
+  void startupFailsWithoutBaseUrl() {
+    runner.run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "   "})
+  void startupFailsWithAnEmptyBaseUrl(String baseUrl) {
+    runner
+        .withPropertyValues("transactions.provider.base-url=" + baseUrl)
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
+  }
+
+  // Uses the main application.properties; assumes PROVIDER_BASE_URL is not set where tests run.
+  @Test
+  void startupFailsWhenProviderBaseUrlIsNotSet() throws IOException {
+    var main =
+        PropertiesLoaderUtils.loadProperties(new ClassPathResource("application.properties"));
+
+    runner
+        .withPropertyValues(
+            "transactions.provider.base-url=" + main.getProperty("transactions.provider.base-url"))
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0s", "0ms", "-1s"})
+  void startupFailsWithANonPositiveConnectTimeout(String timeout) {
+    runner
+        .withPropertyValues(BASE_URL, "transactions.provider.connect-timeout=" + timeout)
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "connect-timeout"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0s", "0ms", "-1s"})
+  void startupFailsWithANonPositiveResponseTimeout(String timeout) {
+    runner
+        .withPropertyValues(BASE_URL, "transactions.provider.response-timeout=" + timeout)
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "response-timeout"));
+  }
+
+  private static void assertStartupFailure(Throwable failure, String property) {
+    assertThat(failure).isNotNull();
+    assertThat(NestedExceptionUtils.getMostSpecificCause(failure))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("transactions.provider." + property);
+  }
+}

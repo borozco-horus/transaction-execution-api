@@ -2,13 +2,27 @@ package transactions.infrastructure.provider;
 
 import java.net.URI;
 import java.time.Duration;
-import java.util.Objects;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
-public record ProviderProperties(URI baseUrl, Duration connectTimeout, Duration responseTimeout) {
+// Spec A4 and A6: the provider URL is required; the timeouts default to 2 s and 5 s.
+@ConfigurationProperties("transactions.provider")
+public record ProviderProperties(
+    URI baseUrl,
+    @DefaultValue("2s") Duration connectTimeout,
+    @DefaultValue("5s") Duration responseTimeout) {
 
   public ProviderProperties {
-    Objects.requireNonNull(baseUrl, "baseUrl");
-    Objects.requireNonNull(connectTimeout, "connectTimeout");
-    Objects.requireNonNull(responseTimeout, "responseTimeout");
+    if (baseUrl == null || baseUrl.toString().isBlank()) {
+      throw new IllegalArgumentException("transactions.provider.base-url is required");
+    }
+    requirePositive(connectTimeout, "transactions.provider.connect-timeout");
+    requirePositive(responseTimeout, "transactions.provider.response-timeout");
+  }
+
+  private static void requirePositive(Duration timeout, String property) {
+    if (timeout == null || !timeout.isPositive()) {
+      throw new IllegalArgumentException(property + " must be positive");
+    }
   }
 }
