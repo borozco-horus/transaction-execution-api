@@ -175,6 +175,19 @@ class HttpTransactionProviderIT {
             approved -> assertThat(approved.transactionId()).isEqualTo(transactionId));
   }
 
+  @Test
+  void approvedExecutedAtWithAnOffsetIsNormalizedToUtc() {
+    stubResponse(
+        200, approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T11:15:31.654321+01:00\""));
+
+    assertThat(provider.execute(pending()))
+        .isInstanceOfSatisfying(
+            ProviderOutcome.Approved.class,
+            approved ->
+                assertThat(approved.executedAt())
+                    .isEqualTo(Instant.parse("2026-11-27T10:15:31.654321Z")));
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {201, 202, 204, 299})
   void approvedBodyWithAnotherSuccessStatusIsUnknown(int httpStatus) {
@@ -322,6 +335,60 @@ class HttpTransactionProviderIT {
           .as("HTTP %d", httpStatus)
           .isEqualTo(new ProviderOutcome.Unknown());
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "",
+        "not json",
+        "{\"status\": \"REJECTED\", \"code\": ",
+        "{\"status\": \"REJECTED\", \"code\": \"INSUFFICIENT_FUNDS\"} trailing",
+        "null",
+        "[]",
+        "\"REJECTED\""
+      })
+  void errorResponseWithAnEmptyOrUnparseableBodyIsUnknown(String body) {
+    for (int httpStatus : new int[] {400, 422, 429, 500, 503}) {
+      stubResponse(httpStatus, body);
+
+      assertThat(provider.execute(pending()))
+          .as("HTTP %d", httpStatus)
+          .isEqualTo(new ProviderOutcome.Unknown());
+    }
+  }
+
+  @Test
+  void errorResponseWithAnHtmlBodyIsUnknown() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(502)
+                    .withHeader("Content-Type", "text/html")
+                    .withBody("<html><body>Bad Gateway</body></html>")));
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "",
+        "not json",
+        "{\"status\": \"APPROVED\", \"transactionId\": ",
+        "{\"status\": \"APPROVED\", \"transactionId\": \"provider-tx-1\","
+            + " \"balance\": 2500.00, \"executedAt\": \"2026-11-27T10:15:31Z\"} trailing",
+        "{\"status\": \"APPROVED\", \"transactionId\": \"provider-tx-1\","
+            + " \"balance\": 2500.00, \"executedAt\": \"2026-11-27T10:15:31Z\"}"
+            + " {\"status\": \"APPROVED\"}",
+        "null",
+        "[]"
+      })
+  void okResponseWithAnEmptyOrUnparseableBodyIsUnknown(String body) {
+    stubResponse(200, body);
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
   }
 
   @Test
