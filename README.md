@@ -66,7 +66,7 @@ set -a && . ./.env && set +a
 ./mvnw spotless:apply     # fix formatting
 ```
 
-Docker is required: the integration tests start PostgreSQL 18.7 with Testcontainers and the provider with an in-process WireMock. `verify.sh` fails if any test is skipped or if a required suite runs zero tests. CI runs it on every pull request and on pushes to `main`. CI also runs [`scripts/check-migrations.sh`](scripts/check-migrations.sh) on pull requests, which fails if a migration that already exists on `main` was changed.
+Docker is required: the integration tests start PostgreSQL 18.7 with Testcontainers and the provider with an in-process WireMock. `verify.sh` fails if any test is skipped or if a required suite runs zero tests. CI runs it on every pull request and on pushes to `main`. On pull requests CI also builds the Docker image and runs [`scripts/check-migrations.sh`](scripts/check-migrations.sh), which fails if a migration that already exists on `main` was changed.
 
 Test layers:
 - Unit tests cover the domain rules, the use cases (with an in-memory repository and a recording provider), the request hash, query parameter parsing and the OpenAPI document (`OpenApiDocumentTest` checks it against the code).
@@ -186,7 +186,7 @@ The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{
 - With the database down, a request waits for the connection pool's default 30 s timeout before answering 503. The pool is not tuned.
 - No metrics, tracing or health endpoint: Actuator is not included. The compose healthcheck uses `GET /transactions?limit=1`.
 - The provider mock is static: `balance` is always 5500.00 and no account state is kept.
-- CI runs `verify.sh` but does not build the Docker image. The image build skips tests, because they run in `verify.sh`.
+- The image build skips tests, because they run in `verify.sh`. CI builds the image on pull requests but does not start it.
 - The OpenAPI file is hand-written. `OpenApiDocumentTest` checks its paths, status codes, problem codes and schemas against the code, but it is not generated from the controllers. Spring's generic 404, 405 and 406 responses are not described.
 - An undecodable query string is mapped to 400 through a Tomcat exception type. Changing the servlet container would turn it back into a 500.
 
