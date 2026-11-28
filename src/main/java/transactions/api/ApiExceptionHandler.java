@@ -1,5 +1,6 @@
 package transactions.api;
 
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -81,6 +82,15 @@ class ApiExceptionHandler {
     problem.setTitle("Unsupported media type");
     problem.setProperty("code", "UNSUPPORTED_MEDIA_TYPE");
     return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(problem);
+  }
+
+  // Spec D7 and AC 49: Tomcat parses parameters lazily, here while the @RequestParam map is bound,
+  // and throws this for any request-format error (bad percent-encoding, too many parameters). No
+  // single parameter is to blame, so there is no field; the message can echo input, so it is
+  // dropped.
+  @ExceptionHandler(InvalidParameterException.class)
+  ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
+    return badRequest("MALFORMED_REQUEST", null);
   }
 
   // Spec D10 and AC 44: only the exception type is logged. Messages from the database or the

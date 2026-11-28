@@ -45,7 +45,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - D3 Errors as RFC 9457 ProblemDetail with a stable `code`:
   - `422` only for R5 to R7: `AMOUNT_TOO_LOW`, `DEBIT_LIMIT_EXCEEDED`, `UNSUPPORTED_CURRENCY`. Currency is compared exactly, so `mxn` is 422.
   - The domain checks scale (A1), then technical range (A2, on the absolute value), then R5 (minimum), then R6 (DEBIT maximum), then R7 (currency) and returns the first violation, so `0.001` `USD` is `INVALID_AMOUNT_SCALE`, `-1E+30` is `AMOUNT_OUT_OF_RANGE` and `0.50` `USD` is `AMOUNT_TOO_LOW`. `MXN ` with a trailing space is not trimmed and is `UNSUPPORTED_CURRENCY`.
-  - `400` for everything else in the request: malformed JSON, missing or blank required fields, wrong types, invalid enum values (including lowercase `credit`), unknown fields (A8), scale (A1, `INVALID_AMOUNT_SCALE`), technical range (A2, `AMOUNT_OUT_OF_RANGE`), lengths (A3), a `\u0000` character in any request body string, invalid `Idempotency-Key`, invalid query parameters.
+  - `400` for everything else in the request: malformed JSON, missing or blank required fields, wrong types, invalid enum values (including lowercase `credit`), unknown fields (A8), scale (A1, `INVALID_AMOUNT_SCALE`), technical range (A2, `AMOUNT_OUT_OF_RANGE`), lengths (A3), a `\u0000` character in any request body string, invalid `Idempotency-Key`, invalid query parameters (D7).
   - Request body codes for `400`: `MALFORMED_REQUEST` (empty body, unparseable JSON, a body that is not a JSON object, duplicate keys), `UNKNOWN_FIELD` (A8), `INVALID_FIELD_VALUE` (wrong JSON type or invalid enum value), `MISSING_FIELD` (required field absent, `null` or blank; for `type` only absent or `null`, while an empty or blank `type` is `INVALID_FIELD_VALUE`) and `FIELD_TOO_LONG` (A3: `accountId` over 64 or `description` over 255 Unicode code points, as `VARCHAR` counts them). All but `MALFORMED_REQUEST` carry a `field` property with the field name, truncated to 64 characters. No response echoes the received value or a parser message.
   - Enum values such as `type` are compared exactly: no case folding and no trimming of whitespace or control characters, so ` CREDIT`, `CREDIT ` and `\u0000CREDIT` are `INVALID_FIELD_VALUE`.
   - No type coercion in any field: a JSON string is not accepted as a number, and a number or boolean is not accepted as a string or an enum.
@@ -60,7 +60,15 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
   - FAILED only when a test with the chosen HTTP client proves the request never left (candidates: connection refused, DNS failure, connect timeout). Any doubt is UNKNOWN. A connect timeout gives UNKNOWN.
   - Any unexpected `RuntimeException` from the provider adapter after the PENDING insert is UNKNOWN, because the request may already have reached the provider. Only the exception type is logged (D10).
   - Response timeout, dropped connection or unparseable body: UNKNOWN.
-- D7 GET pagination: offset pagination. `page` is an integer from 1 to 2147483647, default 1. `limit` is from 1 to 100, default 20. The offset is computed as a 64-bit value. Out-of-range or non-numeric values return 400. Order is `createdAt` desc, then `id` desc. Filters combine with AND. The response contains `items`, `page`, `limit` and `hasNext`, computed by fetching `limit + 1` rows. There is no total count.
+- D7 GET pagination: offset pagination. `page` is an integer from 1 to 2147483647, default 1. `limit` is from 1 to 100, default 20. The offset is computed as a 64-bit value. Out-of-range or non-numeric values return 400. Order is `createdAt` desc, then `id` desc. Filters combine with AND. The response contains `items`, `page`, `limit` and `hasNext`, computed by fetching `limit + 1` rows. There is no total count. Amended 2026-11-28, approved 2026-11-28:
+  - Each item has the D4 response fields. `page` and `limit` in the response are the values applied, defaults included.
+  - `page` and `limit` are ASCII digits only: no sign, whitespace, decimal point, exponent or non-ASCII digits. An empty value is invalid, not the default. Leading zeros are allowed (`007` is 7).
+  - `status` and `type` are compared exactly, as in D3 (`executed` and ` CREDIT` are invalid). An empty value is invalid.
+  - `accountId` is matched exactly. An empty or blank value, more than 64 code points (A3) or a `\u0000` character is invalid, because no stored row can match it.
+  - A parameter given more than once is invalid, because the intended value cannot be known (as the repeated header in D8).
+  - An unknown parameter returns 400, so a misspelled filter never returns unfiltered results (as A8 for body fields). Names are compared exactly.
+  - A query string that cannot be decoded (an invalid percent-encoding such as `%ZZ` or `%`, percent-encoded bytes that are not UTF-8, or a parameter with an empty name) returns 400 ProblemDetail with `code` `MALFORMED_REQUEST` and no `field`, because no parameter name can be trusted.
+  - Errors are 400 ProblemDetail with `code` `INVALID_QUERY_PARAMETER` (invalid value or repeated parameter) or `UNKNOWN_QUERY_PARAMETER`, and a `field` property with the parameter name, truncated to 64 code points (D3). The value is never echoed. When several parameters are invalid, only one is reported, and which one is not part of the contract.
 - D8 Optional `Idempotency-Key` header (ADR 0002):
   - The header must appear at most once. A request with more than one `Idempotency-Key` field returns 400, because the intended key cannot be known. A single field is used as received, commas included.
   - The key is 1 to 64 characters, and every character is printable ASCII (0x21 to 0x7E). Any other character (space, tab, control characters, anything outside ASCII), an empty value and more than 64 characters return 400. HTTP header bytes outside ASCII have no single agreed decoding, so they are rejected instead of being interpreted.
@@ -118,6 +126,11 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 42. An `amount` sent as a JSON string, such as `"1500.00"`, returns 400, and the provider is not called. No string-to-number coercion is applied.
 43. An `amount` sent as the JSON number `1e3` or `1500.0` is accepted and stored as 1000.00 and 1500.00.
 44. Only a `DataAccessResourceFailureException` returns 503 `SERVICE_UNAVAILABLE`. Any other unexpected error returns 500 ProblemDetail with `code` `INTERNAL_ERROR`, and the body contains no stack trace, exception class or exception message.
+45. `GET /transactions` with an `accountId` that is empty, blank, 65 code points long or contains `\u0000` returns 400 `INVALID_QUERY_PARAMETER` with `field` `accountId`. A 64-code-point `accountId` returns 200.
+46. `page` or `limit` that is empty, `+1`, ` 1`, `1.0`, `1e1` or written with non-ASCII digits returns 400 `INVALID_QUERY_PARAMETER`. `page` = `01` returns 200 as page 1.
+47. Any of `accountId`, `status`, `type`, `page` or `limit` given twice returns 400 `INVALID_QUERY_PARAMETER`, even with equal values.
+48. An unknown query parameter (e.g. `accountid` or `foo`) returns 400 `UNKNOWN_QUERY_PARAMETER` with its name in `field`, truncated to 64 code points.
+49. `GET /transactions?accountId=%ZZ`, `?accountId=%`, `?accountId=%C3` and `?=x` return 400 `MALFORMED_REQUEST` without `field`, not 500.
 
 ## 6. Edge cases
 - `amount` sent as a string (AC 42), as `1e3`, or as `1500.0` (AC 43).
@@ -142,3 +155,4 @@ None.
 2026-11-28: D2, D3, D6, D10, A6 and acceptance criteria 42 to 44 were amended during `feat/execute-transaction` and approved by the owner.
 2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, approved 2026-11-28.
 2026-11-28: D8 and acceptance criterion 25 restrict `Idempotency-Key` to printable ASCII 0x21 to 0x7E, at the owner's request; ADR 0002 updated to match.
+2026-11-28: D7 query parameter rules (item shape, digit-only `page` and `limit`, exact filters, `accountId` limits, repeated and unknown parameters, error codes, undecodable query strings) and acceptance criteria 45 to 49 were added during `feat/transaction-query`, approved 2026-11-28.

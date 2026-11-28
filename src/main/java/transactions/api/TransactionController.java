@@ -4,12 +4,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.application.ExecuteTransaction;
+import transactions.application.QueryTransactions;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
@@ -22,9 +26,19 @@ class TransactionController {
   private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 64;
 
   private final ExecuteTransaction executeTransaction;
+  private final QueryTransactions queryTransactions;
 
-  TransactionController(ExecuteTransaction executeTransaction) {
+  TransactionController(
+      ExecuteTransaction executeTransaction, QueryTransactions queryTransactions) {
     this.executeTransaction = executeTransaction;
+    this.queryTransactions = queryTransactions;
+  }
+
+  @GetMapping
+  TransactionPageResponse list(@RequestParam MultiValueMap<String, String> parameters) {
+    var query = new TransactionQueryParameters(parameters);
+    var page = queryTransactions.query(query.filter(), query.page(), query.limit());
+    return TransactionPageResponse.from(page, query.page(), query.limit());
   }
 
   @PostMapping
@@ -53,7 +67,7 @@ class TransactionController {
 
   // Raw field values are read because @RequestHeader String joins repeated fields with commas,
   // which would hide a second field and turn it into part of the key (spec D8).
-  private static String idempotencyKey(HttpHeaders headers) {
+  static String idempotencyKey(HttpHeaders headers) {
     var values = headers.get(IDEMPOTENCY_KEY_HEADER);
     if (values == null) {
       return null;

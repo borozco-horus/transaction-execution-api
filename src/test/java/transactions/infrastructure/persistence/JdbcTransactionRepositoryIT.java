@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -15,8 +17,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import transactions.TestcontainersConfiguration;
+import transactions.application.TransactionFilter;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
+import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
 @Import(TestcontainersConfiguration.class)
@@ -25,6 +29,8 @@ class JdbcTransactionRepositoryIT {
 
   private static final Instant CREATED_AT = Instant.parse("2026-11-27T10:15:30.123456Z");
   private static final Instant EXECUTED_AT = Instant.parse("2026-11-27T10:15:31.654321Z");
+
+  private static final TransactionFilter NO_FILTER = new TransactionFilter(null, null, null);
 
   private final JdbcTransactionRepository repository;
   private final JdbcClient jdbc;
@@ -182,6 +188,124 @@ class JdbcTransactionRepositoryIT {
 
     assertThat(repository.findByIdempotencyKey("Key-1")).isEmpty();
     assertThat(repository.findByIdempotencyKey("key-%")).isEmpty();
+  }
+
+  @Test
+  void findReturnsRowsNewestFirst() {
+    var oldest = insertAt(uuid(1), "2026-11-27T10:00:00Z");
+    var newest = insertAt(uuid(2), "2026-11-27T12:00:00Z");
+    var middle = insertAt(uuid(3), "2026-11-27T11:00:00Z");
+
+    assertThat(repository.find(NO_FILTER, 0, 10)).containsExactly(newest, middle, oldest);
+  }
+
+  @Test
+  void findBreaksCreatedAtTiesByIdDescending() {
+    var first = insertAt(uuid(1), "2026-11-27T10:00:00Z");
+    var third = insertAt(uuid(3), "2026-11-27T10:00:00Z");
+    var second = insertAt(uuid(2), "2026-11-27T10:00:00Z");
+
+    assertThat(repository.find(NO_FILTER, 0, 10)).containsExactly(third, second, first);
+  }
+
+  @Test
+  void findSkipsTheOffsetAndCapsAtTheLimit() {
+    var rows = new ArrayList<Transaction>();
+    for (int i = 1; i <= 5; i++) {
+      rows.add(insertAt(uuid(i), "2026-11-27T10:00:00Z"));
+    }
+    // Order is id descending: rows 5, 4, 3, 2, 1.
+
+    assertThat(repository.find(NO_FILTER, 1, 2)).containsExactly(rows.get(3), rows.get(2));
+  }
+
+  @Test
+  void findAcceptsAnOffsetBeyondTheIntegerRange() {
+    insertAt(uuid(1), "2026-11-27T10:00:00Z");
+
+    assertThat(repository.find(NO_FILTER, 2_147_483_647L * 100, 100)).isEmpty();
+  }
+
+  @Test
+  void findFiltersByAccountId() {
+    var rows = insertMixedRows();
+
+    assertThat(repository.find(new TransactionFilter("account-A", null, null), 0, 10))
+        .containsExactly(rows.get(5), rows.get(2), rows.get(1), rows.get(0));
+  }
+
+  @Test
+  void findFiltersByStatus() {
+    var rows = insertMixedRows();
+
+    assertThat(repository.find(new TransactionFilter(null, TransactionStatus.PENDING, null), 0, 10))
+        .containsExactly(rows.get(3), rows.get(2), rows.get(0));
+  }
+
+  @Test
+  void findFiltersByType() {
+    var rows = insertMixedRows();
+
+    assertThat(repository.find(new TransactionFilter(null, null, TransactionType.CREDIT), 0, 10))
+        .containsExactly(rows.get(3), rows.get(1), rows.get(0));
+  }
+
+  @Test
+  void findRequiresEveryGivenFilterToMatch() {
+    var rows = insertMixedRows();
+    var filter =
+        new TransactionFilter("account-A", TransactionStatus.PENDING, TransactionType.CREDIT);
+
+    assertThat(repository.find(filter, 0, 10)).containsExactly(rows.get(0));
+  }
+
+  @Test
+  void findKeepsTheOrderWhenFiltering() {
+    var rows = insertMixedRows();
+    var filter = new TransactionFilter("account-A", TransactionStatus.UNKNOWN, null);
+
+    assertThat(repository.find(filter, 0, 10)).containsExactly(rows.get(5), rows.get(1));
+  }
+
+  // Index 0 to 5 are created one hour apart, oldest first.
+  private List<Transaction> insertMixedRows() {
+    return List.of(
+        insertRow("account-A", TransactionType.CREDIT, false, "2026-11-27T10:00:00Z"),
+        insertRow("account-A", TransactionType.CREDIT, true, "2026-11-27T11:00:00Z"),
+        insertRow("account-A", TransactionType.DEBIT, false, "2026-11-27T12:00:00Z"),
+        insertRow("account-B", TransactionType.CREDIT, false, "2026-11-27T13:00:00Z"),
+        insertRow("account-B", TransactionType.DEBIT, true, "2026-11-27T14:00:00Z"),
+        insertRow("account-A", TransactionType.DEBIT, true, "2026-11-27T15:00:00Z"));
+  }
+
+  private Transaction insertRow(
+      String accountId, TransactionType type, boolean unknown, String createdAt) {
+    var pending =
+        Transaction.pending(
+            UUID.randomUUID(),
+            accountId,
+            new TransactionOrder(type, new BigDecimal("10.00"), "MXN"),
+            null,
+            Instant.parse(createdAt));
+    var row = unknown ? pending.unknown() : pending;
+    repository.insert(row);
+    return row;
+  }
+
+  private Transaction insertAt(UUID id, String createdAt) {
+    var row =
+        Transaction.pending(
+            id,
+            "account-1",
+            new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
+            null,
+            Instant.parse(createdAt));
+    repository.insert(row);
+    return row;
+  }
+
+  private static UUID uuid(int n) {
+    return new UUID(0L, n);
   }
 
   private static byte[] hash(int seed) {
