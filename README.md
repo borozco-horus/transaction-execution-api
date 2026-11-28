@@ -1,6 +1,6 @@
 # transaction-execution-api
 
-REST API that executes CREDIT/DEBIT transactions against an external provider and stores the result. Work in progress: the project skeleton is in place, the endpoints are not implemented yet.
+REST API that executes CREDIT/DEBIT transactions against an external provider and stores the result. Work in progress: `POST /transactions` and `GET /transactions` are implemented; run instructions and design notes are not complete yet.
 
 Requirements and design decisions live in [`docs/`](docs/).
 
