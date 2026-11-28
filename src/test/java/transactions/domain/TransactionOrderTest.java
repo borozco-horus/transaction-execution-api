@@ -41,4 +41,14 @@ class TransactionOrderTest {
             BusinessRuleException.class,
             e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.DEBIT_LIMIT_EXCEEDED));
   }
+
+  @ParameterizedTest
+  @CsvSource({"USD", "mxn", "Mxn", "'MXN '"})
+  void rejectsAnyCurrencyOtherThanExactlyMxn(String currency) {
+    assertThatThrownBy(
+            () -> new TransactionOrder(TransactionType.CREDIT, new BigDecimal("1500.00"), currency))
+        .isInstanceOfSatisfying(
+            BusinessRuleException.class,
+            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.UNSUPPORTED_CURRENCY));
+  }
 }

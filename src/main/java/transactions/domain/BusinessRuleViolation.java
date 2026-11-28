@@ -2,5 +2,6 @@ package transactions.domain;
 
 public enum BusinessRuleViolation {
   AMOUNT_TOO_LOW,
-  DEBIT_LIMIT_EXCEEDED
+  DEBIT_LIMIT_EXCEEDED,
+  UNSUPPORTED_CURRENCY
 }
