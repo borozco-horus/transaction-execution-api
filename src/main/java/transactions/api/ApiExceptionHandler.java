@@ -53,6 +53,7 @@ class ApiExceptionHandler {
   // handles database errors after the PENDING insert, so this one happened before any id existed.
   @ExceptionHandler(DataAccessResourceFailureException.class)
   ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
+    log.error("Database unavailable: errorType={}", e.getClass().getName());
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable.");

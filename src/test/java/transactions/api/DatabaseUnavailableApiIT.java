@@ -5,6 +5,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -15,7 +19,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -52,6 +59,23 @@ class DatabaseUnavailableApiIT {
 
   @LocalServerPort private int port;
 
+  private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+
+  @BeforeEach
+  void captureLogs() {
+    logs.start();
+    rootLogger().addAppender(logs);
+  }
+
+  @AfterEach
+  void releaseLogs() {
+    rootLogger().detachAppender(logs);
+  }
+
+  private static Logger rootLogger() {
+    return (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+  }
+
   @Test
   void unavailableDatabaseReturns503ProblemWithoutIdAndDoesNotCallTheProvider() throws Exception {
     var request =
@@ -77,6 +101,15 @@ class DatabaseUnavailableApiIT {
     assertThat(body.has("transactionId")).isFalse();
     assertThat(response.body()).doesNotContain("localhost:" + CLOSED_PORT).doesNotContain("jdbc");
     PROVIDER.verify(0, anyRequestedFor(anyUrl()));
+    assertThat(logs.list)
+        .filteredOn(event -> event.getLevel() == Level.ERROR)
+        .singleElement()
+        .satisfies(event -> {
+          assertThat(event.getThrowableProxy()).isNull();
+          assertThat(event.getFormattedMessage())
+              .matches("Database unavailable: errorType=[a-zA-Z0-9_.$]+")
+              .doesNotContain("jdbc:", "localhost:" + CLOSED_PORT);
+        });
   }
 
   private static int closedPort() {
