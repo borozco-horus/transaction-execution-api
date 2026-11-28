@@ -51,8 +51,8 @@ class TransactionController {
     return ResponseEntity.status(status).body(TransactionResponse.from(transaction));
   }
 
-  // Spec D8: absent means no key; otherwise exactly one non-blank field of at most 64 code points,
-  // used as received.
+  // Raw field values are read because @RequestHeader String joins repeated fields with commas,
+  // which would hide a second field and turn it into part of the key (spec D8).
   private static String idempotencyKey(HttpHeaders headers) {
     var values = headers.get(IDEMPOTENCY_KEY_HEADER);
     if (values == null) {
