@@ -74,7 +74,10 @@ class TransactionOrderTest {
     "DEBIT, 0.50, USD, AMOUNT_TOO_LOW",
     "DEBIT, 10000.01, USD, DEBIT_LIMIT_EXCEEDED",
     "DEBIT, 0.001, USD, INVALID_AMOUNT_SCALE",
-    "DEBIT, 10000.001, USD, INVALID_AMOUNT_SCALE"
+    "DEBIT, 10000.001, USD, INVALID_AMOUNT_SCALE",
+    "CREDIT, 100000000000000000.001, USD, INVALID_AMOUNT_SCALE",
+    "DEBIT, 100000000000000000.00, USD, AMOUNT_OUT_OF_RANGE",
+    "DEBIT, -1E+30, USD, AMOUNT_OUT_OF_RANGE"
   })
   void reportsTheFirstViolationInValidationOrder(
       TransactionType type, BigDecimal amount, String currency, TransactionViolation expected) {
@@ -82,5 +85,31 @@ class TransactionOrderTest {
         .isInstanceOfSatisfying(
             TransactionViolationException.class,
             e -> assertThat(e.violation()).isEqualTo(expected));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"99999999999999999.99", "99999999999999999.990", "9.999999999999999999E+16"})
+  void acceptsTheLargestAmountThatFitsNumeric19Scale2(BigDecimal amount) {
+    var order = new TransactionOrder(TransactionType.CREDIT, amount, "MXN");
+
+    assertThat(order.amount()).isEqualTo(new BigDecimal("99999999999999999.99"));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "100000000000000000.00",
+    "100000000000000000",
+    "1E+17",
+    "1E+30",
+    "1E+999999999",
+    "1E+2147483647",
+    "-1E+30",
+    "-1E+2147483647"
+  })
+  void rejectsAmountOutsideNumeric19Scale2(BigDecimal amount) {
+    assertThatThrownBy(() -> new TransactionOrder(TransactionType.CREDIT, amount, "MXN"))
+        .isInstanceOfSatisfying(
+            TransactionViolationException.class,
+            e -> assertThat(e.violation()).isEqualTo(TransactionViolation.AMOUNT_OUT_OF_RANGE));
   }
 }

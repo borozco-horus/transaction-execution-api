@@ -6,6 +6,7 @@ import java.math.RoundingMode;
 public record TransactionOrder(TransactionType type, BigDecimal amount, String currency) {
 
   private static final int SCALE = 2;
+  private static final BigDecimal NUMERIC_19_2_MAXIMUM = new BigDecimal("99999999999999999.99");
   private static final BigDecimal MINIMUM_EXCLUSIVE = BigDecimal.ONE;
   private static final BigDecimal DEBIT_MAXIMUM = new BigDecimal("10000.00");
   private static final String SUPPORTED_CURRENCY = "MXN";
@@ -15,6 +16,10 @@ public record TransactionOrder(TransactionType type, BigDecimal amount, String c
     // rejected, so UNNECESSARY below cannot throw.
     if (amount.stripTrailingZeros().scale() > SCALE) {
       throw new TransactionViolationException(TransactionViolation.INVALID_AMOUNT_SCALE);
+    }
+    // Checked before setScale, which throws ArithmeticException for exponents such as 1E+999999999.
+    if (amount.abs().compareTo(NUMERIC_19_2_MAXIMUM) > 0) {
+      throw new TransactionViolationException(TransactionViolation.AMOUNT_OUT_OF_RANGE);
     }
     amount = amount.setScale(SCALE, RoundingMode.UNNECESSARY);
     if (amount.compareTo(MINIMUM_EXCLUSIVE) <= 0) {
