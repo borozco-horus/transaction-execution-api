@@ -21,7 +21,8 @@ Sources consulted on 2026-11-26 (Maven Central metadata read at 2026-11-27T01:31
 | Testcontainers (`testcontainers-postgresql`) | 2.0.5 | yes | Boot 4.2.0 BOM; Maven Central; GitHub release 2.0.5 "Latest" |
 | JUnit Jupiter | 6.1.3 | yes | Boot 4.2.0 BOM |
 | ArchUnit (`archunit-junit6`) | 1.5.1 | no | Maven Central; GitHub release 1.5.1; user guide (`archunit-junit6` for JUnit 6) |
-| WireMock | 3.13.2 | no | Maven Central (4.0.0 is beta only); wiremock.org download page |
+| Spring MVC and `RestClient` (`spring-boot-starter-webmvc`) | Spring Framework 7.1.0, Tomcat 11.0.27, Jackson 3.1.8 | yes | Boot 4.2.0 BOM; `dependency:tree` on 2026-11-28 |
+| WireMock (`org.wiremock:wiremock-standalone`, test scope) | 3.13.2 | no | Maven Central (4.0.0 is beta only); wiremock.org download page |
 | Spotless Maven plugin | 3.12.0 | no | Maven Central; plugin-maven CHANGES (2026-11-21) |
 | google-java-format (via Spotless) | 2.0.0 | no | GitHub release v2.0.0; Spotless 3.11.0 default |
 | Compiler / Surefire / Failsafe plugins | 3.16.0 / 3.6.1 / 3.6.1 | yes | Boot 4.2.0 BOM |
@@ -51,7 +52,7 @@ Timing: Flyway and WireMock are added only in the phase that uses them. JPA is n
 | Flyway 12.11.0 + PostgreSQL 18.7 | Flyway's own log names 18 as "the latest verified version" (no documentation page found; driver reference page 404) | Yes (group 1: migration applied and validated, no version warning) |
 | Flyway 12.11.0 + PostgreSQL 19.0 | Not found; Flyway logs that 19.0 is newer than verified | Yes, with that warning (group 1); not used |
 | pgJDBC 42.7.14 + PostgreSQL 18.7 | Not found ("supports eleven server versions", no list) | Yes (group 1: `SHOW server_version` = 18.7) |
-| WireMock 3.13.2 + Boot 4.2 / Jetty 12.1 | Not found | No (provider phase) |
+| WireMock 3.13.2 (standalone) + Boot 4.2.0 classpath | Not found | Yes: `HttpTransactionProviderIT` starts WireMock, serves a stub and verifies the request on JDK 25 with the Boot 4.2.0 test classpath. WireMock runs as a plain server, not inside a Spring context |
 | Spring Initializr + Boot 4.2.0 + Java 25 | Yes: start.spring.io metadata lists bootVersion 4.2.0 and javaVersion 25 | Yes (group 1: project generated with them) |
 
 ## Local environment (checked 2026-11-26)
@@ -73,6 +74,13 @@ Decision: Spring JDBC (`JdbcClient`) with explicit SQL and Flyway migrations. No
 - There is no entity/domain mapping: rows map directly to the domain `Transaction`.
 - Without Hibernate there is no `ddl-auto=validate`. The match between the Flyway schema and the adapter's SQL is tested by integration tests against real PostgreSQL 18.7 (Testcontainers).
 - Flyway verification: `spring-boot-dependencies` 4.2.0 manages `flyway.version` 12.11.0 (local BOM read on 2026-11-28). Flyway 12.11.0 with PostgreSQL 18.7 was tested in group 1 (see Compatibility). Re-checked when Flyway was added to `pom.xml` (2026-11-28): V1 applies on PostgreSQL 18.7 with no version warning; the two HTTP 401 metadata warnings from `flyway-parent` remain and the build succeeds. The Flyway artifacts in the local repository were resolved from Maven Central (`_remote.repositories`).
+
+## Provider HTTP client (2026-11-28)
+Decision: Spring `RestClient` over `JdkClientHttpRequestFactory` (the JDK `java.net.http.HttpClient`), built in `infrastructure.provider`. Provider tests use `org.wiremock:wiremock-standalone`. Approved by the owner on 2026-11-28.
+- `spring-boot-starter-webmvc` is needed for `POST /transactions` anyway and brings `spring-web` (`RestClient`) and Jackson 3. `spring-boot-starter-restclient` is not added: the client is built by hand, so no Boot auto-configuration is used for it.
+- The JDK client takes a connect timeout and a response (read) timeout from configuration and is built with `HttpClient.Redirect.NEVER` (spec D9). That it sends the POST only once and follows no redirect is proven by WireMock tests, not assumed.
+- `wiremock-standalone` instead of `org.wiremock:wiremock`: the latter depends on Jetty 11.0.26 (its 3.13.2 POM), while the Boot 4.2.0 BOM manages Jetty 12.1.15 and would override it. The standalone artifact shades its Jetty, and `dependency:tree` shows no `org.eclipse.jetty` artifact on the classpath.
+- The WireMock Spring Boot integration is not used (see Risks).
 
 ## Maven distribution checksum
 `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` (documented property). Apache publishes SHA-512 and a PGP signature, not SHA-256 (Central has `.sha512` and `.asc`, `.sha256` returns 404). Procedure: download `apache-maven-3.10.2-bin.zip`, verify it against the official `.sha512` from downloads.apache.org and Maven Central, then compute its SHA-256. The SHA-256 is derived locally, not published.
