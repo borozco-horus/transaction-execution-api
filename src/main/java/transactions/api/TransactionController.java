@@ -4,12 +4,15 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.application.ExecuteTransaction;
+import transactions.application.QueryTransactions;
+import transactions.application.TransactionFilter;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
@@ -21,10 +24,24 @@ class TransactionController {
   private static final String INVALID_IDEMPOTENCY_KEY = "INVALID_IDEMPOTENCY_KEY";
   private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 64;
 
-  private final ExecuteTransaction executeTransaction;
+  private static final int DEFAULT_PAGE = 1;
+  private static final int DEFAULT_LIMIT = 20;
 
-  TransactionController(ExecuteTransaction executeTransaction) {
+  private final ExecuteTransaction executeTransaction;
+  private final QueryTransactions queryTransactions;
+
+  TransactionController(
+      ExecuteTransaction executeTransaction, QueryTransactions queryTransactions) {
     this.executeTransaction = executeTransaction;
+    this.queryTransactions = queryTransactions;
+  }
+
+  @GetMapping
+  TransactionPageResponse list() {
+    var page =
+        queryTransactions.query(
+            new TransactionFilter(null, null, null), DEFAULT_PAGE, DEFAULT_LIMIT);
+    return TransactionPageResponse.from(page, DEFAULT_PAGE, DEFAULT_LIMIT);
   }
 
   @PostMapping
