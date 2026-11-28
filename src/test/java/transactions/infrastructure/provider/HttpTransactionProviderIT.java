@@ -91,6 +91,32 @@ class HttpTransactionProviderIT {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "2500.00, 2500.00",
+    "1000, 1000.00",
+    "1E+3, 1000.00",
+    "99999999999999999.99, 99999999999999999.99",
+    "9.999999999999999999E+16, 99999999999999999.99",
+    "1.01, 1.01"
+  })
+  void amountIsSentAsAPlainJsonNumberWithScaleTwo(String amount, String expectedText) {
+    stubResponse(200, approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
+    var order = new TransactionOrder(TransactionType.CREDIT, new BigDecimal(amount), "MXN");
+
+    provider.execute(
+        Transaction.pending(
+            UUID.randomUUID(),
+            "account-1",
+            order,
+            null,
+            Instant.parse("2026-11-27T10:15:30.123456Z")));
+
+    var sent = wireMock.findAll(postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(sent).hasSize(1);
+    assertThat(sent.getFirst().getBodyAsString()).contains("\"amount\":" + expectedText + ",");
+  }
+
+  @ParameterizedTest
   @ValueSource(ints = {400, 404, 422, 429, 500, 503})
   void validRejectedResponseIsRejectedWithCodeAndMessage(int httpStatus) {
     stubRejection(httpStatus, "INSUFFICIENT_FUNDS", "Balance too low");
