@@ -16,6 +16,8 @@ import java.net.http.HttpResponse;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -185,6 +187,122 @@ class IdempotencyApiIT {
     assertThat(json.readTree(response.body()).get("code").stringValue())
         .isEqualTo("IDEMPOTENCY_KEY_REUSED");
     assertOneProviderCallAndOneRow();
+  }
+
+  @ParameterizedTest(name = "blank key #{index}")
+  @ValueSource(strings = {"", "   ", "\t"})
+  void aBlankKeyIsRejected(String key) throws Exception {
+    assertInvalidKey(send(credit("1500.00", "\"Payroll\""), key));
+  }
+
+  @Test
+  void aKeyOf65CharactersIsRejected() throws Exception {
+    var key = "k".repeat(65);
+
+    var response = send(credit("1500.00", "\"Payroll\""), key);
+
+    assertInvalidKey(response);
+    assertThat(response.body()).doesNotContain(key);
+  }
+
+  @Test
+  void aKeyOf64CharactersIsAcceptedAndStored() throws Exception {
+    stubApproved();
+    var key = "k".repeat(64);
+
+    var response = send(credit("1500.00", "\"Payroll\""), key);
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    assertThat(jdbc.sql("SELECT idempotency_key FROM transactions").query(String.class).single())
+        .isEqualTo(key);
+  }
+
+  @Test
+  void twoKeyFieldsAreRejected() throws Exception {
+    var response = send(credit("1500.00", "\"Payroll\""), "key-1", "key-2");
+
+    assertInvalidKey(response);
+  }
+
+  @Test
+  void aKeyWithCommasIsASingleKey() throws Exception {
+    stubApproved();
+
+    var first = send(credit("1500.00", "\"Payroll\""), "a,b");
+    var repeat = send(credit("1500.00", "\"Payroll\""), "a,b");
+
+    assertThat(first.statusCode()).isEqualTo(201);
+    assertThat(idOf(repeat)).isEqualTo(idOf(first));
+    assertOneProviderCallAndOneRow();
+    assertThat(jdbc.sql("SELECT idempotency_key FROM transactions").query(String.class).single())
+        .isEqualTo("a,b");
+  }
+
+  @Test
+  void aBodyErrorIsReportedBeforeAnInvalidKey() throws Exception {
+    var response =
+        send(
+            """
+            {"type": "CREDIT", "amount": 1500.00, "currency": "MXN"}
+            """,
+            "");
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    var body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("MISSING_FIELD");
+    assertThat(body.get("field").stringValue()).isEqualTo("accountId");
+  }
+
+  @Test
+  void anInvalidKeyIsReportedBeforeABusinessRuleViolation() throws Exception {
+    assertInvalidKey(send(credit("1.00", "\"Payroll\""), ""));
+  }
+
+  @Test
+  void aRequestRejectedForItsBodyLeavesTheKeyFree() throws Exception {
+    stubApproved();
+
+    var unprocessable = send(credit("1.00", "\"Payroll\""), KEY);
+    var unknownField =
+        send(
+            """
+            {"accountId": "account-1", "type": "CREDIT", "amount": 1500.00,
+             "currency": "MXN", "extra": 1}
+            """,
+            KEY);
+
+    assertThat(unprocessable.statusCode()).isEqualTo(422);
+    assertThat(unknownField.statusCode()).isEqualTo(400);
+    assertThat(rowCount()).isZero();
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+
+    var valid = send(credit("1500.00", "\"Payroll\""), KEY);
+
+    assertThat(valid.statusCode()).isEqualTo(201);
+    assertOneProviderCallAndOneRow();
+  }
+
+  private void assertInvalidKey(HttpResponse<String> response) {
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
+    var body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_IDEMPOTENCY_KEY");
+    assertThat(body.has("field")).isFalse();
+    assertThat(rowCount()).isZero();
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  private HttpResponse<String> send(String body, String... keys)
+      throws IOException, InterruptedException {
+    var request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body));
+    for (var key : keys) {
+      request.header("Idempotency-Key", key);
+    }
+    return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
   }
 
   private void assertOneProviderCallAndOneRow() {

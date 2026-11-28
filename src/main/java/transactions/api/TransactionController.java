@@ -18,6 +18,8 @@ import transactions.domain.TransactionStatus;
 class TransactionController {
 
   private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+  private static final String INVALID_IDEMPOTENCY_KEY = "INVALID_IDEMPOTENCY_KEY";
+  private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 64;
 
   private final ExecuteTransaction executeTransaction;
 
@@ -33,8 +35,7 @@ class TransactionController {
       throw new InvalidRequestException("MALFORMED_REQUEST", null);
     }
     request.requireFields();
-    var idempotencyKeys = headers.get(IDEMPOTENCY_KEY_HEADER);
-    var idempotencyKey = idempotencyKeys == null ? null : idempotencyKeys.getFirst();
+    var idempotencyKey = idempotencyKey(headers);
     var transaction =
         executeTransaction.execute(
             request.accountId(),
@@ -48,6 +49,23 @@ class TransactionController {
       return ResponseEntity.status(status).body(providerNotReached(transaction, status));
     }
     return ResponseEntity.status(status).body(TransactionResponse.from(transaction));
+  }
+
+  // Spec D8: absent means no key; otherwise exactly one non-blank field of at most 64 code points,
+  // used as received.
+  private static String idempotencyKey(HttpHeaders headers) {
+    var values = headers.get(IDEMPOTENCY_KEY_HEADER);
+    if (values == null) {
+      return null;
+    }
+    if (values.size() != 1) {
+      throw new InvalidRequestException(INVALID_IDEMPOTENCY_KEY, null);
+    }
+    var key = values.getFirst();
+    if (key.isBlank() || key.codePointCount(0, key.length()) > MAX_IDEMPOTENCY_KEY_LENGTH) {
+      throw new InvalidRequestException(INVALID_IDEMPOTENCY_KEY, null);
+    }
+    return key;
   }
 
   private static ProblemDetail providerNotReached(Transaction transaction, HttpStatus status) {
