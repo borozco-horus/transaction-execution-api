@@ -2,6 +2,7 @@ package transactions.application;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import transactions.domain.Transaction;
 
 class RecordingTransactionProvider implements TransactionProvider {
@@ -10,6 +11,7 @@ class RecordingTransactionProvider implements TransactionProvider {
   private final List<Transaction> requests = new ArrayList<>();
   private List<Transaction> rowsStoredAtCallTime = List.of();
   private ProviderOutcome outcome = new ProviderOutcome.Unknown();
+  private Consumer<Transaction> duringCall = pending -> {};
 
   RecordingTransactionProvider(InMemoryTransactionRepository repository) {
     this.repository = repository;
@@ -19,11 +21,16 @@ class RecordingTransactionProvider implements TransactionProvider {
   public ProviderOutcome execute(Transaction pending) {
     requests.add(pending);
     rowsStoredAtCallTime = repository.rows();
+    duringCall.accept(pending);
     return outcome;
   }
 
   void respondWith(ProviderOutcome outcome) {
     this.outcome = outcome;
+  }
+
+  void duringCall(Consumer<Transaction> action) {
+    this.duringCall = action;
   }
 
   List<Transaction> requests() {

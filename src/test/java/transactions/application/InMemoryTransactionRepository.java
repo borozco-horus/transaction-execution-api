@@ -2,12 +2,16 @@ package transactions.application;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
 class InMemoryTransactionRepository implements TransactionRepository {
 
   private final List<Transaction> rows = new ArrayList<>();
+  private boolean updatesMatchNoRow;
+  private RuntimeException readFailure;
 
   @Override
   public void insert(Transaction pending) {
@@ -15,13 +19,42 @@ class InMemoryTransactionRepository implements TransactionRepository {
   }
 
   @Override
-  public void updateIfPending(Transaction completed) {
+  public boolean updateIfPending(Transaction completed) {
+    if (updatesMatchNoRow) {
+      return false;
+    }
     for (int i = 0; i < rows.size(); i++) {
       Transaction current = rows.get(i);
       if (current.id().equals(completed.id()) && current.status() == TransactionStatus.PENDING) {
         rows.set(i, completed);
+        return true;
       }
     }
+    return false;
+  }
+
+  @Override
+  public Optional<Transaction> findById(UUID id) {
+    if (readFailure != null) {
+      throw readFailure;
+    }
+    return rows.stream().filter(row -> row.id().equals(id)).findFirst();
+  }
+
+  void replace(Transaction row) {
+    rows.replaceAll(current -> current.id().equals(row.id()) ? row : current);
+  }
+
+  void delete(UUID id) {
+    rows.removeIf(row -> row.id().equals(id));
+  }
+
+  void makeUpdatesMatchNoRow() {
+    updatesMatchNoRow = true;
+  }
+
+  void failReadsWith(RuntimeException failure) {
+    readFailure = failure;
   }
 
   List<Transaction> rows() {

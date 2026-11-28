@@ -3,13 +3,19 @@ package transactions.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
@@ -24,6 +30,18 @@ class ExecuteTransactionTest {
       new RecordingTransactionProvider(repository);
   private final ExecuteTransaction executeTransaction =
       new ExecuteTransaction(repository, provider, Clock.fixed(NOW, ZoneOffset.UTC));
+  private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+
+  @BeforeEach
+  void captureLogs() {
+    logs.start();
+    useCaseLogger().addAppender(logs);
+  }
+
+  @AfterEach
+  void releaseLogs() {
+    useCaseLogger().detachAppender(logs);
+  }
 
   @ParameterizedTest
   @CsvSource({
@@ -123,6 +141,76 @@ class ExecuteTransactionTest {
     assertThat(result.accountId()).isEqualTo(sent.accountId());
     assertThat(result.amount()).isEqualTo(sent.amount());
     assertThat(result.createdAt()).isEqualTo(sent.createdAt());
+  }
+
+  @Test
+  void whenTheFinalUpdateMatchesNoRowItRespondsWithThePersistedStatusAndLogsTheAnomaly() {
+    provider.respondWith(new ProviderOutcome.Unknown());
+    var otherWriterResult = new Transaction[1];
+    provider.duringCall(pending -> {
+      otherWriterResult[0] =
+          pending.executed("provider-tx-9", new BigDecimal("100.00"), NOW.plusSeconds(1));
+      repository.replace(otherWriterResult[0]);
+    });
+
+    Transaction result = executeCredit();
+
+    assertThat(result).isEqualTo(otherWriterResult[0]);
+    assertThat(repository.rows()).containsExactly(otherWriterResult[0]);
+    assertThat(logs.list).hasSize(1);
+    String line = logs.list.getFirst().getFormattedMessage();
+    assertThat(line).contains(result.id().toString(), "UNKNOWN", "EXECUTED");
+    assertThat(line).doesNotContain("account-1");
+  }
+
+  @Test
+  void whenTheFinalUpdateMatchesNoRowAndTheRowIsStillPendingItRespondsPending() {
+    provider.respondWith(
+        new ProviderOutcome.Approved("provider-tx-1", new BigDecimal("2500.00"), NOW));
+    repository.makeUpdatesMatchNoRow();
+
+    Transaction result = executeCredit();
+
+    assertThat(result.status()).isEqualTo(TransactionStatus.PENDING);
+    assertThat(result.id()).isEqualTo(provider.requests().getFirst().id());
+    assertThat(logs.list).hasSize(1);
+    assertThat(logs.list.getFirst().getFormattedMessage())
+        .contains(result.id().toString(), "EXECUTED", "provider-tx-1");
+  }
+
+  @Test
+  void whenTheFinalUpdateMatchesNoRowAndTheRowIsGoneItRespondsPending() {
+    provider.duringCall(pending -> repository.delete(pending.id()));
+
+    Transaction result = executeCredit();
+
+    assertThat(result).isEqualTo(provider.requests().getFirst());
+    assertThat(logs.list).hasSize(1);
+  }
+
+  @Test
+  void whenTheFinalUpdateMatchesNoRowAndTheReReadFailsItRespondsPending() {
+    repository.makeUpdatesMatchNoRow();
+    var readFailure = new IllegalStateException("database unavailable");
+    repository.failReadsWith(readFailure);
+
+    Transaction result = executeCredit();
+
+    assertThat(result).isEqualTo(provider.requests().getFirst());
+    assertThat(logs.list).hasSize(1);
+    assertThat(logs.list.getFirst().getThrowableProxy().getMessage())
+        .isEqualTo("database unavailable");
+  }
+
+  @Test
+  void aSuccessfulFinalUpdateLogsNothing() {
+    executeCredit();
+
+    assertThat(logs.list).isEmpty();
+  }
+
+  private static Logger useCaseLogger() {
+    return (Logger) LoggerFactory.getLogger(ExecuteTransaction.class);
   }
 
   private Transaction executeCredit() {
