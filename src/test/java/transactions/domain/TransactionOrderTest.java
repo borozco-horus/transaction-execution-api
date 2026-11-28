@@ -16,8 +16,8 @@ class TransactionOrderTest {
   void rejectsAmountOfOneOrLess(TransactionType type, BigDecimal amount) {
     assertThatThrownBy(() -> new TransactionOrder(type, amount, "MXN"))
         .isInstanceOfSatisfying(
-            BusinessRuleException.class,
-            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.AMOUNT_TOO_LOW));
+            TransactionViolationException.class,
+            e -> assertThat(e.violation()).isEqualTo(TransactionViolation.AMOUNT_TOO_LOW));
   }
 
   @ParameterizedTest
@@ -38,8 +38,8 @@ class TransactionOrderTest {
   void rejectsDebitAboveTheLimit(BigDecimal amount) {
     assertThatThrownBy(() -> new TransactionOrder(TransactionType.DEBIT, amount, "MXN"))
         .isInstanceOfSatisfying(
-            BusinessRuleException.class,
-            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.DEBIT_LIMIT_EXCEEDED));
+            TransactionViolationException.class,
+            e -> assertThat(e.violation()).isEqualTo(TransactionViolation.DEBIT_LIMIT_EXCEEDED));
   }
 
   @ParameterizedTest
@@ -48,8 +48,8 @@ class TransactionOrderTest {
     assertThatThrownBy(
             () -> new TransactionOrder(TransactionType.CREDIT, new BigDecimal("1500.00"), currency))
         .isInstanceOfSatisfying(
-            BusinessRuleException.class,
-            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.UNSUPPORTED_CURRENCY));
+            TransactionViolationException.class,
+            e -> assertThat(e.violation()).isEqualTo(TransactionViolation.UNSUPPORTED_CURRENCY));
   }
 
   @ParameterizedTest
@@ -57,8 +57,8 @@ class TransactionOrderTest {
   void rejectsAmountWithMoreThanTwoSignificantDecimals(BigDecimal amount) {
     assertThatThrownBy(() -> new TransactionOrder(TransactionType.CREDIT, amount, "MXN"))
         .isInstanceOfSatisfying(
-            BusinessRuleException.class,
-            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.INVALID_AMOUNT_SCALE));
+            TransactionViolationException.class,
+            e -> assertThat(e.violation()).isEqualTo(TransactionViolation.INVALID_AMOUNT_SCALE));
   }
 
   @ParameterizedTest
@@ -77,9 +77,10 @@ class TransactionOrderTest {
     "DEBIT, 10000.001, USD, INVALID_AMOUNT_SCALE"
   })
   void reportsTheFirstViolationInValidationOrder(
-      TransactionType type, BigDecimal amount, String currency, BusinessRuleViolation expected) {
+      TransactionType type, BigDecimal amount, String currency, TransactionViolation expected) {
     assertThatThrownBy(() -> new TransactionOrder(type, amount, currency))
         .isInstanceOfSatisfying(
-            BusinessRuleException.class, e -> assertThat(e.violation()).isEqualTo(expected));
+            TransactionViolationException.class,
+            e -> assertThat(e.violation()).isEqualTo(expected));
   }
 }

@@ -14,17 +14,17 @@ public record TransactionOrder(TransactionType type, BigDecimal amount, String c
     // Amounts are never rounded (spec A1): trailing zeros are dropped, any other extra decimal is
     // rejected, so UNNECESSARY below cannot throw.
     if (amount.stripTrailingZeros().scale() > SCALE) {
-      throw new BusinessRuleException(BusinessRuleViolation.INVALID_AMOUNT_SCALE);
+      throw new TransactionViolationException(TransactionViolation.INVALID_AMOUNT_SCALE);
     }
     amount = amount.setScale(SCALE, RoundingMode.UNNECESSARY);
     if (amount.compareTo(MINIMUM_EXCLUSIVE) <= 0) {
-      throw new BusinessRuleException(BusinessRuleViolation.AMOUNT_TOO_LOW);
+      throw new TransactionViolationException(TransactionViolation.AMOUNT_TOO_LOW);
     }
     if (type == TransactionType.DEBIT && amount.compareTo(DEBIT_MAXIMUM) > 0) {
-      throw new BusinessRuleException(BusinessRuleViolation.DEBIT_LIMIT_EXCEEDED);
+      throw new TransactionViolationException(TransactionViolation.DEBIT_LIMIT_EXCEEDED);
     }
     if (!SUPPORTED_CURRENCY.equals(currency)) {
-      throw new BusinessRuleException(BusinessRuleViolation.UNSUPPORTED_CURRENCY);
+      throw new TransactionViolationException(TransactionViolation.UNSUPPORTED_CURRENCY);
     }
   }
 }
