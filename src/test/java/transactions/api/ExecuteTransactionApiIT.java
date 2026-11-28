@@ -730,6 +730,27 @@ class ExecuteTransactionApiIT {
         """);
   }
 
+  // Spec A5 and AC 36: from the HTTP request to the raw body the provider receives.
+  @ParameterizedTest(name = "{0} -> {1}")
+  @CsvSource({
+    "10.000, 10.00",
+    "1e3, 1000.00",
+    "1500.0, 1500.00",
+    "99999999999999999.99, 99999999999999999.99"
+  })
+  void providerReceivesTheAmountAsAPlainNumberWithScaleTwo(String amount, String sent)
+      throws Exception {
+    stubApproved();
+
+    postTransaction(order("CREDIT", amount, "MXN"));
+
+    var requests = PROVIDER.findAll(postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(requests).hasSize(1);
+    assertThat(requests.getFirst().getBodyAsString())
+        .contains("\"amount\":" + sent + ",")
+        .doesNotContainIgnoringCase("e+");
+  }
+
   private static String order(String type, String amount, String currency) {
     return """
     {"accountId": "account-1", "type": "%s", "amount": %s, "currency": "%s"}
