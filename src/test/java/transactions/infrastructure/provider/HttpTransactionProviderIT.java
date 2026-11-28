@@ -1,6 +1,8 @@
 package transactions.infrastructure.provider;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -389,6 +391,32 @@ class HttpTransactionProviderIT {
     stubResponse(200, body);
 
     assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {301, 302, 303, 307, 308})
+  void redirectIsUnknownAndNotFollowed(int httpStatus) {
+    var target = "/redirect-target";
+    wireMock.stubFor(
+        any(urlEqualTo(target))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))));
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(httpStatus)
+                    .withHeader("Location", wireMock.baseUrl() + target)));
+
+    var outcome = provider.execute(pending());
+
+    wireMock.verify(0, anyRequestedFor(urlEqualTo(target)));
+    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
   }
 
   @Test
