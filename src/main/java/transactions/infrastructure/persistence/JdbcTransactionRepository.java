@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -124,14 +125,39 @@ public class JdbcTransactionRepository implements TransactionRepository {
 
   @Override
   public List<Transaction> find(TransactionFilter filter, long offset, int limit) {
-    return jdbc.sql(
+    var predicates = new ArrayList<String>();
+    if (filter.accountId() != null) {
+      predicates.add("account_id = :accountId");
+    }
+    if (filter.status() != null) {
+      predicates.add("status = :status");
+    }
+    if (filter.type() != null) {
+      predicates.add("type = :type");
+    }
+    var where = predicates.isEmpty() ? "" : "WHERE " + String.join(" AND ", predicates) + " ";
+    var statement =
+        jdbc.sql(
             """
             SELECT id, account_id, type, amount, currency, description, status, created_at,
               provider_transaction_id, balance_after, executed_at, rejection_code, rejection_message
-            FROM transactions
-            ORDER BY created_at DESC, id DESC
-            LIMIT :limit OFFSET :offset
-            """)
+            FROM transactions \
+            """
+                + where
+                + """
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit OFFSET :offset
+                """);
+    if (filter.accountId() != null) {
+      statement = statement.param("accountId", filter.accountId());
+    }
+    if (filter.status() != null) {
+      statement = statement.param("status", filter.status().name());
+    }
+    if (filter.type() != null) {
+      statement = statement.param("type", filter.type().name());
+    }
+    return statement
         .param("limit", limit)
         .param("offset", offset)
         .query(JdbcTransactionRepository::mapRow)
