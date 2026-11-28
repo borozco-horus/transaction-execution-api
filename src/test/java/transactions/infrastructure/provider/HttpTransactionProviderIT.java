@@ -349,6 +349,15 @@ class HttpTransactionProviderIT {
     assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
   }
 
+  // Exponents at the edge of the int range are classified, never thrown.
+  @ParameterizedTest
+  @ValueSource(strings = {"1E+2147483647", "-1E+2147483647"})
+  void approvedBalanceWithAnExtremeExponentIsUnknown(String balance) {
+    stubResponse(200, approvedBody("\"provider-tx-1\"", balance, "\"2026-11-27T10:15:31Z\""));
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
   @Test
   void approvedTransactionIdOf129CharactersIsUnknown() {
     stubResponse(

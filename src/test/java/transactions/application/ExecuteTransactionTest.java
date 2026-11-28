@@ -3,6 +3,7 @@ package transactions.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -202,6 +203,41 @@ class ExecuteTransactionTest {
     assertOneLogLineWithoutSensitiveData(result, "UNKNOWN");
     assertThat(logs.list.getFirst().getFormattedMessage())
         .contains(IllegalStateException.class.getName());
+  }
+
+  @Test
+  void unexpectedProviderFailureIsStoredAsUnknownAndLogsOnlyTheExceptionType() {
+    provider.duringCall(pending -> {
+      throw new IllegalStateException(SENSITIVE_ERROR);
+    });
+
+    Transaction result = executeCredit();
+
+    assertThat(result.status()).isEqualTo(TransactionStatus.UNKNOWN);
+    assertThat(result.id()).isEqualTo(provider.requests().getFirst().id());
+    assertNoProviderValues(result);
+    assertNoRejection(result);
+    assertThat(repository.rows()).containsExactly(result);
+    assertThat(logs.list).hasSize(1);
+    var line = logs.list.getFirst();
+    assertThat(line.getLevel()).isEqualTo(Level.ERROR);
+    assertThat(line.getThrowableProxy()).isNull();
+    assertThat(line.getFormattedMessage())
+        .contains(result.id().toString(), "UNKNOWN", IllegalStateException.class.getName())
+        .doesNotContain("duplicate key", "account-1", "1500.00");
+  }
+
+  @Test
+  void anErrorFromTheProviderIsNotClassifiedAndTheRowStaysPending() {
+    var error = new StackOverflowError("provider");
+    provider.duringCall(pending -> {
+      throw error;
+    });
+
+    assertThatThrownBy(this::executeCredit).isSameAs(error);
+    assertThat(repository.rows())
+        .singleElement()
+        .satisfies(row -> assertThat(row.status()).isEqualTo(TransactionStatus.PENDING));
   }
 
   @Test

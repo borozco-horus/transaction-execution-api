@@ -41,7 +41,7 @@ public class ExecuteTransaction {
             UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
     repository.insert(pending);
     var completed =
-        switch (provider.execute(pending)) {
+        switch (callProvider(pending)) {
           case ProviderOutcome.Approved approved ->
               pending.executed(
                   approved.transactionId(), approved.balance(), toMicros(approved.executedAt()));
@@ -67,6 +67,21 @@ public class ExecuteTransaction {
       return completed;
     }
     return persistedAfterMissedUpdate(pending, completed);
+  }
+
+  // Spec D6: after the PENDING insert the request may already have reached the provider, so an
+  // unexpected failure of the adapter is a doubt, not a 500 that leaves the row PENDING. Errors
+  // (Throwable that is not an Exception) are not classified.
+  private ProviderOutcome callProvider(Transaction pending) {
+    try {
+      return provider.execute(pending);
+    } catch (RuntimeException e) {
+      log.error(
+          "Provider call failed, outcome classified UNKNOWN: id={}, errorType={}",
+          pending.id(),
+          e.getClass().getName());
+      return new ProviderOutcome.Unknown();
+    }
   }
 
   // Spec D10: nothing is overwritten. The response follows the persisted row, or stays PENDING
