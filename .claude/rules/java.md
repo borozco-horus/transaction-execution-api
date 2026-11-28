@@ -7,9 +7,9 @@ paths:
 
 - Inject dependencies through the constructor only. No `@Autowired` on fields or setters.
 - Represent money as `java.math.BigDecimal`. Never `double`, `float` or `long` cents mixed with BigDecimal. Compare amounts with `compareTo`, not `equals`.
-- Classes in a `domain` package import nothing from `org.springframework`, `jakarta.persistence`, `jakarta.servlet` or any HTTP client library.
+- Classes in a `domain` package import nothing from `org.springframework`, `java.sql`, `jakarta.servlet` or any HTTP client library.
 - Classes in an `application` package import nothing from `api` or `infrastructure` packages.
 - A method annotated `@Transactional`, or anything it calls, never invokes the provider client or any other remote call.
-- JPA `@Entity` classes never appear in controller signatures, request/response DTOs or `api` packages.
+- SQL and JDBC types (`java.sql`, `org.springframework.jdbc`) are used only in `infrastructure.persistence`.
 - The provider HTTP client takes connect and response timeouts from configuration and has every automatic retry disabled.
-- Do not catch an exception only to log it and continue.
+- Do not catch an exception only to log it and continue, unless the use case defines a response for the failure (ADR 0001, final save).

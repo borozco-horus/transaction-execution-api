@@ -10,15 +10,15 @@ Base package and groupId are `transactions`; no reverse-domain prefix because th
 |---|---|---|
 | `domain` | Transaction model, status, type, amount scale and normalization (A1), money rules (R5 to R7) | Java standard library only |
 | `application` | Use cases (execute, query), ports `TransactionRepository` and `TransactionProvider` | `domain` |
-| `infrastructure` | `infrastructure.persistence` (JPA entities, repository adapter), `infrastructure.provider` (HTTP client adapter), configuration | `application`, `domain` |
+| `infrastructure` | `infrastructure.persistence` (JDBC repository adapter with explicit SQL), `infrastructure.provider` (HTTP client adapter), configuration | `application`, `domain` |
 | `api` | REST controllers, request/response DTOs, error mapping to ProblemDetail | `application`, `domain` |
 
 Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `application` -> `domain`. Nothing depends on `api` or `infrastructure` except the Spring Boot main class in the base package.
 
-- `domain` does not depend on Spring, JPA or HTTP.
+- `domain` does not depend on Spring, JDBC or HTTP.
 - `application` does not depend on `api` or `infrastructure` and does not use `@Transactional`. Each repository port operation runs in its own short transaction inside the adapter.
 - Ports exist only for the provider and the repository. Other collaborators are concrete classes.
-- JPA entities stay in `infrastructure.persistence`. The api never exposes them.
+- SQL and row mapping stay in `infrastructure.persistence`. There are no persistence entities: rows map directly to domain types (ADR 0003, Persistence access).
 
 ## Execute flow (ADR 0001, ADR 0002)
 1. `api` maps the request and validates the shape (400).
@@ -31,11 +31,9 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 `GET /transactions` goes through `application` to a paged repository query (offset, `limit + 1` rows, no count), ordered by `created_at desc, id desc` and backed by the indexes in spec D11.
 
 ## Verification
-`src/test/java/transactions/ArchitectureTest.java` (ArchUnit, production classes only) enforces the layer dependencies above, no `@Transactional` in `application`, JPA entities only in `infrastructure.persistence` and never used by `api`, and no `double`/`float`/`Double`/`Float` fields. `productionClassesResideInKnownLayers` requires every production class other than the main class to be in `domain`, `application`, `infrastructure` or `api`, so a misspelled package (in code or in a rule) fails as soon as a class exists. The Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule. "Ports only for provider and repository" is enforced by review only.
+`src/test/java/transactions/ArchitectureTest.java` (ArchUnit, production classes only) enforces the layer dependencies above, no `@Transactional` in `application`, `java.sql` and `org.springframework.jdbc` used only in `infrastructure.persistence`, and no `double`/`float`/`Double`/`Float` fields. `productionClassesResideInKnownLayers` requires every production class other than the main class to be in `domain`, `application`, `infrastructure` or `api`, so a misspelled package (in code or in a rule) fails as soon as a class exists. The Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule. "Ports only for provider and repository" is enforced by review only. The match between the Flyway schema and the adapter's SQL is tested by integration tests against real PostgreSQL (Testcontainers).
 
 ### Empty-rule exceptions
-Each rule may match nothing only while the production code gives it nothing to check (for example, no class in `domain` yet). The test computes this on every run, so the exception ends by itself with the first class, method, field or `@Entity` the rule applies to; nothing has to be removed by hand.
-
-The two entity rules were tested only with a temporary stand-in `jakarta.persistence.Entity` annotation. Test them again with a violation when JPA is added.
+Each rule may match nothing only while the production code gives it nothing to check (for example, no class in `domain` yet). The test computes this on every run, so the exception ends by itself with the first class, method or field the rule applies to; nothing has to be removed by hand.
 
 `scripts/verify.sh` allows zero unit tests only while the `@SpringBootApplication` class is the only production class; that exception also ends by itself with the first other production class.

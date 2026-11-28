@@ -34,30 +34,35 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - A3 DECISION: `accountId` is required, non-blank, at most 64 characters. `description` is optional, at most 255 characters. An absent `description` and `null` are equivalent. An empty string `""` is kept as is and is distinct from `null`, including for the idempotency hash.
 - A4 ASSUMPTION: The provider mock is the only provider. Its URL and timeouts are configuration.
 - A5 DECISION: `amount` is sent to the provider as a JSON number with scale 2.
-- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable.
+- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable. Properties: `transactions.provider.base-url` (required, absolute `http` or `https` URL that must have a host; set from `PROVIDER_BASE_URL`), `transactions.provider.connect-timeout` (default `2s`) and `transactions.provider.response-timeout` (default `5s`), both positive. The application does not start if any of them is invalid.
 - A7 DECISION: `createdAt` and `executedAt` are truncated (not rounded) to microseconds.
 - A8 DECISION: Unknown JSON fields in the request are rejected (400). Unknown fields in provider responses are ignored.
 
 ## 4. Decisions (Accepted)
 - D1 Statuses: `PENDING`, `EXECUTED`, `REJECTED`, `UNKNOWN`, `FAILED`. Flow and mapping in ADR 0001.
-- D2 POST response codes: `201` for EXECUTED and REJECTED. `202` for UNKNOWN and PENDING. `503` for FAILED as ProblemDetail with `code` `PROVIDER_NOT_REACHED` and property `transactionId`. Database unavailable before the PENDING insert: `503` with `code` `SERVICE_UNAVAILABLE` and no id.
+- D2 POST response codes: `201` for EXECUTED and REJECTED. `202` for UNKNOWN and PENDING. `503` for FAILED as ProblemDetail with `code` `PROVIDER_NOT_REACHED` and property `transactionId`. Database unavailable before the PENDING insert: `503` with `code` `SERVICE_UNAVAILABLE` and no id. Only a `DataAccessResourceFailureException` counts as unavailable; any other unexpected error is `500` with `code` `INTERNAL_ERROR`, without stack trace or internal messages.
 - D3 Errors as RFC 9457 ProblemDetail with a stable `code`:
   - `422` only for R5 to R7: `AMOUNT_TOO_LOW`, `DEBIT_LIMIT_EXCEEDED`, `UNSUPPORTED_CURRENCY`. Currency is compared exactly, so `mxn` is 422.
   - The domain checks scale (A1), then technical range (A2, on the absolute value), then R5 (minimum), then R6 (DEBIT maximum), then R7 (currency) and returns the first violation, so `0.001` `USD` is `INVALID_AMOUNT_SCALE`, `-1E+30` is `AMOUNT_OUT_OF_RANGE` and `0.50` `USD` is `AMOUNT_TOO_LOW`. `MXN ` with a trailing space is not trimmed and is `UNSUPPORTED_CURRENCY`.
   - `400` for everything else in the request: malformed JSON, missing or blank required fields, wrong types, invalid enum values (including lowercase `credit`), unknown fields (A8), scale (A1, `INVALID_AMOUNT_SCALE`), technical range (A2, `AMOUNT_OUT_OF_RANGE`), lengths (A3), a `\u0000` character in any request body string, invalid `Idempotency-Key`, invalid query parameters.
+  - Request body codes for `400`: `MALFORMED_REQUEST` (empty body, unparseable JSON, a body that is not a JSON object, duplicate keys), `UNKNOWN_FIELD` (A8), `INVALID_FIELD_VALUE` (wrong JSON type or invalid enum value), `MISSING_FIELD` (required field absent, `null` or blank; for `type` only absent or `null`, while an empty or blank `type` is `INVALID_FIELD_VALUE`) and `FIELD_TOO_LONG` (A3: `accountId` over 64 or `description` over 255 Unicode code points, as `VARCHAR` counts them). All but `MALFORMED_REQUEST` carry a `field` property with the field name, truncated to 64 characters. No response echoes the received value or a parser message.
+  - Enum values such as `type` are compared exactly: no case folding and no trimming of whitespace or control characters, so ` CREDIT`, `CREDIT ` and `\u0000CREDIT` are `INVALID_FIELD_VALUE`.
+  - No type coercion in any field: a JSON string is not accepted as a number, and a number or boolean is not accepted as a string or an enum.
+  - A request whose `Content-Type` is not JSON returns `415` as ProblemDetail (`application/problem+json`) with `code` `UNSUPPORTED_MEDIA_TYPE`.
   - `409` `IDEMPOTENCY_KEY_REUSED` (ADR 0002).
   - The request is fully validated before any idempotency lookup or insert.
 - D4 Response fields: R4 plus `executedAt`, `rejectionCode`, `rejectionMessage`. `providerTransactionId`, `balanceAfter` and `executedAt` are non-null only for EXECUTED. `rejectionCode` is non-null only for REJECTED. All others are `null`.
 - D5 `createdAt` is set locally at the PENDING insert. `executedAt` comes from the provider. Both are stored separately (A7).
 - D6 Provider classification:
-  - Valid APPROVED: HTTP 200, `status` = `APPROVED`, `transactionId` non-blank, at most 128 characters and without `\u0000`, `balance` representable in `NUMERIC(19,2)` without rounding, `executedAt` a valid ISO-8601 instant. Any other 200, or any other 2xx, is UNKNOWN. Redirects are never followed; any 3xx is UNKNOWN.
-  - Valid REJECTED: HTTP 4xx or 5xx (429 included), `status` = `REJECTED`, `code` non-blank. `message` is optional. `\u0000` characters are removed from `code` and `message` first; then `code` must be non-blank, and `code` is truncated to 64 and `message` to 512 code points. If `code` is blank after removal, the response is UNKNOWN. A 4xx/5xx without a valid REJECTED body is UNKNOWN.
-  - FAILED only when a test with the chosen HTTP client proves the request never left (candidates: connection refused, DNS failure, connect timeout). Any doubt is UNKNOWN.
+  - Valid APPROVED: HTTP 200, `status` = `APPROVED`, `transactionId` a non-blank string of at most 128 Unicode code points (as `VARCHAR(128)` counts them) without `\u0000`, `balance` representable in `NUMERIC(19,2)` without rounding, `executedAt` a valid ISO-8601 instant. Any other 200, or any other 2xx, is UNKNOWN. Redirects are never followed; any 3xx is UNKNOWN.
+  - Valid REJECTED: HTTP 4xx or 5xx (429 included), `status` = `REJECTED`, `code` a non-blank string. `message` is optional (absent or `null`); if present it must be a string, otherwise the response is UNKNOWN. `\u0000` characters are removed from `code` and `message` first; then `code` must be non-blank, and `code` is truncated to 64 and `message` to 512 code points. If `code` is blank after removal, the response is UNKNOWN. A 4xx/5xx without a valid REJECTED body is UNKNOWN.
+  - FAILED only when a test with the chosen HTTP client proves the request never left (candidates: connection refused, DNS failure, connect timeout). Any doubt is UNKNOWN. A connect timeout gives UNKNOWN.
+  - Any unexpected `RuntimeException` from the provider adapter after the PENDING insert is UNKNOWN, because the request may already have reached the provider. Only the exception type is logged (D10).
   - Response timeout, dropped connection or unparseable body: UNKNOWN.
 - D7 GET pagination: offset pagination. `page` is an integer from 1 to 2147483647, default 1. `limit` is from 1 to 100, default 20. The offset is computed as a 64-bit value. Out-of-range or non-numeric values return 400. Order is `createdAt` desc, then `id` desc. Filters combine with AND. The response contains `items`, `page`, `limit` and `hasNext`, computed by fetching `limit + 1` rows. There is no total count.
 - D8 Optional `Idempotency-Key` header (ADR 0002).
 - D9 No automatic retry of the provider POST in any case, FAILED included. Retries built into the HTTP client are disabled, or a test proves there are none. Redirect following is disabled (D6).
-- D10 Final save: a conditional update applied only while the row is still PENDING. If it fails, POST returns 202 with status PENDING and the id. If it matches no row, nothing is overwritten: the row is re-read and POST responds according to the persisted status (D2), and the anomaly is logged. If the re-read fails or the row is still PENDING, POST returns 202 PENDING. Log lines record the internal id, the classified outcome and the provider transaction id if any. They never contain `accountId`, request or response bodies, or other sensitive data. Logs do not replace persistence.
+- D10 Final save: a conditional update applied only while the row is still PENDING. If it fails, POST returns 202 with status PENDING and the id. If it matches no row, nothing is overwritten: the row is re-read and POST responds according to the persisted status (D2), and the anomaly is logged. If the re-read fails or the row is still PENDING, POST returns 202 PENDING. Log lines record the internal id, the classified outcome and the provider transaction id if any. They never contain `accountId`, request or response bodies, or other sensitive data. Logs do not replace persistence. An unexpected error (AC 44) is logged with the exception type only, without message, stack trace or values: database and driver messages can echo row values such as `accountId`. Losing the message and trace is a deliberate trade-off against easier debugging.
 - D11 Indexes: `(account_id, created_at DESC, id DESC)` and `(created_at DESC, id DESC)`. No index on `status` or `type` without EXPLAIN ANALYZE evidence.
 
 ## 5. Acceptance criteria
@@ -78,7 +83,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 15. A 4xx, 5xx or 429 whose body is empty, non-JSON, has a status other than REJECTED, or has a blank `code` gives UNKNOWN and 202.
 16. A REJECTED body without `message` gives REJECTED with `rejectionMessage` null. A 100-code-point `code` is stored as its first 64 code points, and a 1000-code-point `message` as its first 512; a `code` made of supplementary characters (e.g. emoji) is cut at 64 code points without splitting a surrogate pair. `\u0000` is removed from `code` and `message` before validation and truncation; a `code` consisting only of `\u0000` gives UNKNOWN.
 17. Unknown extra fields in a provider response do not change its classification.
-18. For each candidate in D6 (connection refused, DNS failure, connect timeout), a test with the chosen client shows whether the request reached the server. Only proven cases give FAILED and 503 `PROVIDER_NOT_REACHED` with `transactionId`. The rest give UNKNOWN.
+18. For each candidate in D6 (connection refused, DNS failure, connect timeout), a test with the chosen client shows whether the request reached the server. Only proven cases give FAILED and 503 `PROVIDER_NOT_REACHED` with `transactionId`. The rest give UNKNOWN. A connect timeout cannot be produced deterministically; it is classified UNKNOWN and covered by a unit test on the exception type.
 19. The provider mock records exactly one request for a 5xx, a 429, a response timeout and a dropped connection.
 20. With `Idempotency-Key` K, the first POST creates one row and calls the provider once. A repeat with the same K and content returns the same `id` with the D2 status code, and the provider is not called again.
 21. With the same K, `amount` 1500 then 1500.00, or `description` absent then null, counts as the same content. `description` `""` then null, with the same K, returns 409.
@@ -102,9 +107,12 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 39. A `\u0000` in `accountId`, `currency`, `type` or `description` returns 400, and the provider is not called.
 40. A provider 3xx (302, 307) gives UNKNOWN and 202; the redirect target receives no request.
 41. An `amount` that cannot be parsed as a decimal number, such as `1E+2147483648` (exponent beyond the `int` range), returns 400, and the provider is not called.
+42. An `amount` sent as a JSON string, such as `"1500.00"`, returns 400, and the provider is not called. No string-to-number coercion is applied.
+43. An `amount` sent as the JSON number `1e3` or `1500.0` is accepted and stored as 1000.00 and 1500.00.
+44. Only a `DataAccessResourceFailureException` returns 503 `SERVICE_UNAVAILABLE`. Any other unexpected error returns 500 ProblemDetail with `code` `INTERNAL_ERROR`, and the body contains no stack trace, exception class or exception message.
 
 ## 6. Edge cases
-- `amount` sent as a string, as `1e3`, or as `1500.0`.
+- `amount` sent as a string (AC 42), as `1e3`, or as `1500.0` (AC 43).
 - Empty-string `description` is stored as `""` (A3).
 - Many rows with an identical `createdAt` keep a stable order through `id`.
 - Concurrent POSTs with the same `Idempotency-Key` (AC 23).
@@ -121,3 +129,6 @@ Q1 (lowercase currency): D3. Q2 (final save fails): D10. Q3 (PENDING replay): AD
 
 ## 9. Open questions
 None.
+
+## 10. Amendments
+2026-11-28: D2, D3, D6, D10, A6 and acceptance criteria 42 to 44 were amended during `feat/execute-transaction` and approved by the owner.
