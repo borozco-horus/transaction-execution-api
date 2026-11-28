@@ -1,7 +1,10 @@
 package transactions.infrastructure.provider;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.http.HttpClient;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -15,6 +18,9 @@ import transactions.domain.Transaction;
 public class HttpTransactionProvider implements TransactionProvider {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
+  private static final int MAX_TRANSACTION_ID_LENGTH = 128;
+  private static final int MONEY_SCALE = 2;
+  private static final BigDecimal NUMERIC_19_2_MAXIMUM = new BigDecimal("99999999999999999.99");
   private static final int MAX_CODE_CODE_POINTS = 64;
   private static final int MAX_MESSAGE_CODE_POINTS = 512;
 
@@ -57,11 +63,43 @@ public class HttpTransactionProvider implements TransactionProvider {
           if (response.getStatusCode().isError()) {
             return rejected(body);
           }
-          return new ProviderOutcome.Approved(
-              body.get("transactionId").stringValue(),
-              body.get("balance").decimalValue(),
-              Instant.parse(body.get("executedAt").stringValue()));
+          if (response.getStatusCode().value() != 200) {
+            return new ProviderOutcome.Unknown();
+          }
+          return approved(body);
         });
+  }
+
+  // Spec D6: anything short of a valid APPROVED is UNKNOWN. The balance is never rounded.
+  private static ProviderOutcome approved(JsonNode body) {
+    var transactionId = body.path("transactionId");
+    var balance = body.path("balance");
+    var executedAt = body.path("executedAt");
+    if (!"APPROVED".equals(body.path("status").stringValue(null))
+        || !transactionId.isString()
+        || transactionId.stringValue().isBlank()
+        || transactionId.stringValue().codePointCount(0, transactionId.stringValue().length())
+            > MAX_TRANSACTION_ID_LENGTH
+        || transactionId.stringValue().contains("\u0000")
+        || !balance.isNumber()
+        || !executedAt.isString()) {
+      return new ProviderOutcome.Unknown();
+    }
+    var amount = balance.decimalValue();
+    if (amount.stripTrailingZeros().scale() > MONEY_SCALE
+        || amount.abs().compareTo(NUMERIC_19_2_MAXIMUM) > 0) {
+      return new ProviderOutcome.Unknown();
+    }
+    Instant instant;
+    try {
+      instant = Instant.parse(executedAt.stringValue());
+    } catch (DateTimeParseException e) {
+      return new ProviderOutcome.Unknown();
+    }
+    return new ProviderOutcome.Approved(
+        transactionId.stringValue(),
+        amount.setScale(MONEY_SCALE, RoundingMode.UNNECESSARY),
+        instant);
   }
 
   // Spec D6: NUL is removed first, then the code must be non-blank, then both are cut by code

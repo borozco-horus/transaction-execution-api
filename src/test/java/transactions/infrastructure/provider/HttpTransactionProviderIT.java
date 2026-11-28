@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.application.ProviderOutcome;
@@ -131,6 +132,225 @@ class HttpTransactionProviderIT {
     stubRejection(422, code, "Balance too low");
 
     assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "2500.5, 2500.50",
+    "2500.000, 2500.00",
+    "-0.01, -0.01",
+    "99999999999999999.99, 99999999999999999.99",
+    "-99999999999999999.99, -99999999999999999.99"
+  })
+  void approvedBalanceRepresentableInNumeric19Scale2IsKeptAtScaleTwo(
+      String balance, String expected) {
+    stubResponse(200, approvedBody("\"provider-tx-1\"", balance, "\"2026-11-27T10:15:31Z\""));
+
+    var outcome = (ProviderOutcome.Approved) provider.execute(pending());
+
+    assertThat(outcome.balance()).isEqualTo(new BigDecimal(expected)).hasScaleOf(2);
+  }
+
+  @Test
+  void approvedTransactionIdOf128CharactersIsAccepted() {
+    var transactionId = "t".repeat(128);
+    stubResponse(
+        200, approvedBody("\"" + transactionId + "\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
+
+    assertThat(provider.execute(pending()))
+        .isInstanceOfSatisfying(
+            ProviderOutcome.Approved.class,
+            approved -> assertThat(approved.transactionId()).isEqualTo(transactionId));
+  }
+
+  @Test
+  void approvedTransactionIdLengthCountsCodePointsLikeVarchar128() {
+    var transactionId = "💸".repeat(128);
+    stubResponse(
+        200, approvedBody("\"" + transactionId + "\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
+
+    assertThat(provider.execute(pending()))
+        .isInstanceOfSatisfying(
+            ProviderOutcome.Approved.class,
+            approved -> assertThat(approved.transactionId()).isEqualTo(transactionId));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {201, 202, 204, 299})
+  void approvedBodyWithAnotherSuccessStatusIsUnknown(int httpStatus) {
+    stubResponse(
+        httpStatus, approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        """
+        {"status": "REJECTED", "transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "approved", "transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": null, "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "   ", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": 12345, "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider\\u0000tx", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1",
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": null,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": "2500.00",
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": 2500.001,
+         "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1",
+         "balance": 100000000000000000.00, "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1",
+         "balance": -1E+30, "executedAt": "2026-11-27T10:15:31Z"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": 2500.00}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": null}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": "yesterday"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": "2026-11-27"}\
+        """,
+        """
+        {"status": "APPROVED", "transactionId": "provider-tx-1", "balance": 2500.00,
+         "executedAt": 1795774531}\
+        """
+      })
+  void approvedResponseBreakingAnInvariantIsUnknown(String body) {
+    stubResponse(200, body);
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @Test
+  void approvedTransactionIdOf129CharactersIsUnknown() {
+    stubResponse(
+        200, approvedBody("\"" + "t".repeat(129) + "\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        """
+        {"status": "APPROVED", "code": "INSUFFICIENT_FUNDS", "message": "Balance too low"}\
+        """,
+        """
+        {"status": "rejected", "code": "INSUFFICIENT_FUNDS", "message": "Balance too low"}\
+        """,
+        """
+        {"code": "INSUFFICIENT_FUNDS", "message": "Balance too low"}\
+        """,
+        """
+        {"status": "REJECTED", "message": "Balance too low"}\
+        """,
+        """
+        {"status": "REJECTED", "code": null, "message": "Balance too low"}\
+        """,
+        """
+        {"status": "REJECTED", "code": 42, "message": "Balance too low"}\
+        """,
+        """
+        {"status": "REJECTED", "code": "", "message": "Balance too low"}\
+        """,
+        """
+        {"status": "REJECTED", "code": "   ", "message": "Balance too low"}\
+        """,
+        """
+        {"status": "REJECTED", "code": "INSUFFICIENT_FUNDS", "message": 42}\
+        """,
+        """
+        {"status": "REJECTED", "code": "INSUFFICIENT_FUNDS", "message": {"text": "low"}}\
+        """
+      })
+  void errorResponseWithoutAValidRejectedBodyIsUnknown(String body) {
+    for (int httpStatus : new int[] {422, 429, 500}) {
+      stubResponse(httpStatus, body);
+
+      assertThat(provider.execute(pending()))
+          .as("HTTP %d", httpStatus)
+          .isEqualTo(new ProviderOutcome.Unknown());
+    }
+  }
+
+  @Test
+  void rejectedResponseWithNullMessageHasNoMessage() {
+    stubResponse(
+        422,
+        """
+        {"status": "REJECTED", "code": "INSUFFICIENT_FUNDS", "message": null}\
+        """);
+
+    assertThat(provider.execute(pending()))
+        .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", null));
+  }
+
+  private static String approvedBody(String transactionId, String balance, String executedAt) {
+    return """
+    {"status": "APPROVED", "transactionId": %s, "balance": %s, "executedAt": %s}\
+    """
+        .formatted(transactionId, balance, executedAt);
+  }
+
+  private void stubResponse(int httpStatus, String body) {
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(httpStatus)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(body)));
   }
 
   private void stubRejection(int httpStatus, String code, String message) {
