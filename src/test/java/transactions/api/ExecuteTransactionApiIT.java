@@ -571,6 +571,27 @@ class ExecuteTransactionApiIT {
         });
   }
 
+  // A database error that is not a connection failure (here a CHECK violation on the PENDING
+  // insert) is not "unavailable" and must not become 503.
+  @Test
+  void otherDatabaseErrorBeforeTheProviderCallIsNot503() throws Exception {
+    jdbc.sql(
+            "ALTER TABLE transactions ADD CONSTRAINT test_reject_account"
+                + " CHECK (account_id <> 'reject-me')")
+        .update();
+    try {
+      var response =
+          postTransaction(json.writeValueAsString(validRequest().put("accountId", "reject-me")));
+
+      assertThat(response.statusCode()).isEqualTo(500);
+      assertThat(response.body()).doesNotContain("SERVICE_UNAVAILABLE");
+      PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+      assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+    } finally {
+      jdbc.sql("ALTER TABLE transactions DROP CONSTRAINT test_reject_account").update();
+    }
+  }
+
   @Test
   void absentDescriptionIsStoredAndReturnedAsNull() throws Exception {
     stubApproved();

@@ -1,5 +1,6 @@
 package transactions.api;
 
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +43,18 @@ class ApiExceptionHandler {
           badRequest("INVALID_FIELD_VALUE", fieldOf(databind));
       case null, default -> badRequest("MALFORMED_REQUEST", null);
     };
+  }
+
+  // Spec D2 and AC 44: only a failure to reach the database counts as unavailable. The use case
+  // handles database errors after the PENDING insert, so this one happened before any id existed.
+  @ExceptionHandler(DataAccessResourceFailureException.class)
+  ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
+    var problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable.");
+    problem.setTitle("Service unavailable");
+    problem.setProperty("code", "SERVICE_UNAVAILABLE");
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem);
   }
 
   @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
