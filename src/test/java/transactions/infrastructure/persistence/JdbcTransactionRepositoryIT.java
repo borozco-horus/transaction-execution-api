@@ -84,6 +84,47 @@ class JdbcTransactionRepositoryIT {
     assertThat(repository.findById(UUID.randomUUID())).isEmpty();
   }
 
+  @Test
+  void completesARowThatIsStillPending() {
+    var pending = pending(TransactionType.DEBIT, "250.50", "Rent");
+    var other = pending(TransactionType.CREDIT, "1500.00", "Payroll");
+    repository.insert(pending);
+    repository.insert(other);
+    var executed = pending.executed("provider-tx-1", new BigDecimal("749.50"), EXECUTED_AT);
+
+    var updated = repository.updateIfPending(executed);
+
+    assertThat(updated).isTrue();
+    assertThat(repository.findById(pending.id())).contains(executed);
+    assertThat(repository.findById(other.id())).contains(other);
+  }
+
+  @Test
+  void leavesARowThatIsAlreadyFinal() {
+    var pending = pending(TransactionType.DEBIT, "250.50", "Rent");
+    var rejected = pending.rejected("INSUFFICIENT_FUNDS", "Balance too low");
+    repository.insert(rejected);
+
+    var updated =
+        repository.updateIfPending(
+            pending.executed("provider-tx-1", new BigDecimal("749.50"), EXECUTED_AT));
+
+    assertThat(updated).isFalse();
+    assertThat(repository.findById(pending.id())).contains(rejected);
+  }
+
+  @Test
+  void updatesNothingForAnUnknownId() {
+    var executed =
+        pending(TransactionType.DEBIT, "250.50", "Rent")
+            .executed("provider-tx-1", new BigDecimal("749.50"), EXECUTED_AT);
+
+    var updated = repository.updateIfPending(executed);
+
+    assertThat(updated).isFalse();
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
   private static Transaction pending(TransactionType type, String amount, String description) {
     return Transaction.pending(
         UUID.randomUUID(),

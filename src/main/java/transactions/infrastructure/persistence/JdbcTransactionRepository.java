@@ -9,12 +9,13 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import transactions.application.TransactionRepository;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
 @Repository
-public class JdbcTransactionRepository {
+public class JdbcTransactionRepository implements TransactionRepository {
 
   private final JdbcClient jdbc;
 
@@ -22,6 +23,7 @@ public class JdbcTransactionRepository {
     this.jdbc = jdbc;
   }
 
+  @Override
   public void insert(Transaction transaction) {
     jdbc.sql(
             """
@@ -48,6 +50,32 @@ public class JdbcTransactionRepository {
         .update();
   }
 
+  @Override
+  public boolean updateIfPending(Transaction completed) {
+    var rows =
+        jdbc.sql(
+                """
+                UPDATE transactions
+                SET status = :status,
+                  provider_transaction_id = :providerTransactionId,
+                  balance_after = :balanceAfter,
+                  executed_at = :executedAt,
+                  rejection_code = :rejectionCode,
+                  rejection_message = :rejectionMessage
+                WHERE id = :id AND status = 'PENDING'
+                """)
+            .param("id", completed.id())
+            .param("status", completed.status().name())
+            .param("providerTransactionId", completed.providerTransactionId())
+            .param("balanceAfter", completed.balanceAfter())
+            .param("executedAt", toOffsetDateTime(completed.executedAt()))
+            .param("rejectionCode", completed.rejectionCode())
+            .param("rejectionMessage", completed.rejectionMessage())
+            .update();
+    return rows == 1;
+  }
+
+  @Override
   public Optional<Transaction> findById(UUID id) {
     return jdbc.sql(
             """
