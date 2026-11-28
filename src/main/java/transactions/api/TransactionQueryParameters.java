@@ -21,11 +21,25 @@ class TransactionQueryParameters {
   TransactionQueryParameters(MultiValueMap<String, String> parameters) {
     this.filter =
         new TransactionFilter(
-            parameters.getFirst("accountId"),
+            accountId(parameters.getFirst("accountId")),
             enumValue(parameters.getFirst("status"), TransactionStatus.class, "status"),
             enumValue(parameters.getFirst("type"), TransactionType.class, "type"));
     this.page = number(parameters.getFirst("page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
     this.limit = number(parameters.getFirst("limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
+  }
+
+  // Spec D7: same limits as the accountId of a request, counted in code points; PostgreSQL text
+  // cannot store U+0000. The value is used as received, with no trimming.
+  private static String accountId(String value) {
+    if (value == null) {
+      return null;
+    }
+    if (value.isBlank()
+        || value.codePointCount(0, value.length()) > ExecuteTransactionRequest.MAX_ACCOUNT_ID_LENGTH
+        || value.indexOf('\u0000') >= 0) {
+      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "accountId");
+    }
+    return value;
   }
 
   // Spec D7: names match exactly, with no case folding or trimming.

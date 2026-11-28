@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -301,6 +302,28 @@ class QueryTransactionsApiIT {
 
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(json.readTree(response.body()).get("page").intValue()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"", "%00", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+  void rejectsAnInvalidAccountId(String value) throws Exception {
+    var response = get("/transactions?accountId=" + value);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("application/problem+json");
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo("accountId");
+  }
+
+  @Test
+  void acceptsAnAccountIdOfSixtyFourCharacters() throws Exception {
+    var accountId = "a".repeat(64);
+    var row = insertRow(accountId, TransactionType.CREDIT, false, "2026-11-27T10:00:00Z");
+
+    assertThat(idsOf("/transactions?accountId=" + accountId)).containsExactly(row.id().toString());
   }
 
   // Index 0 to 5 are created one hour apart, oldest first.

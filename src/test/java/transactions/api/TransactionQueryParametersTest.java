@@ -3,10 +3,12 @@ package transactions.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -14,6 +16,8 @@ import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
 class TransactionQueryParametersTest {
+
+  private static final String MONEY_BAG = "\uD83D\uDCB8";
 
   @ParameterizedTest
   @ValueSource(
@@ -91,6 +95,35 @@ class TransactionQueryParametersTest {
 
     assertThat(parameters.page()).isEqualTo(1);
     assertThat(parameters.limit()).isEqualTo(20);
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidAccountIds")
+  void rejectsAnInvalidAccountId(String value) {
+    assertInvalid("accountId", value);
+  }
+
+  static Stream<String> invalidAccountIds() {
+    return Stream.of("", " ", "\t", "a".repeat(65), MONEY_BAG.repeat(65), "acc\u0000", "\u0000");
+  }
+
+  @ParameterizedTest
+  @MethodSource("validAccountIds")
+  void passesAValidAccountIdThroughUnchanged(String value) {
+    var parameters = new TransactionQueryParameters(parameters("accountId", value));
+
+    assertThat(parameters.filter().accountId()).isEqualTo(value);
+  }
+
+  static Stream<String> validAccountIds() {
+    return Stream.of("a".repeat(64), MONEY_BAG.repeat(64), " acc ");
+  }
+
+  @Test
+  void anAbsentAccountIdMeansNoFilter() {
+    var parameters = new TransactionQueryParameters(new LinkedMultiValueMap<>());
+
+    assertThat(parameters.filter().accountId()).isNull();
   }
 
   @Test
