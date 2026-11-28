@@ -1,6 +1,7 @@
 package transactions.application;
 
 import java.math.BigDecimal;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -42,9 +43,11 @@ public class ExecuteTransaction {
             UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
     if (idempotencyKey == null) {
       repository.insert(pending);
-    } else if (!repository.insertIfKeyAbsent(
-        pending, idempotencyKey, RequestHash.of(accountId, order, description))) {
-      return repository.findByIdempotencyKey(idempotencyKey).orElseThrow().transaction();
+    } else {
+      var requestHash = RequestHash.of(accountId, order, description);
+      if (!repository.insertIfKeyAbsent(pending, idempotencyKey, requestHash)) {
+        return storedForKey(idempotencyKey, requestHash);
+      }
     }
     var completed =
         switch (callProvider(pending)) {
@@ -73,6 +76,14 @@ public class ExecuteTransaction {
       return completed;
     }
     return persistedAfterMissedUpdate(pending, completed);
+  }
+
+  private Transaction storedForKey(String idempotencyKey, byte[] requestHash) {
+    var stored = repository.findByIdempotencyKey(idempotencyKey).orElseThrow();
+    if (!MessageDigest.isEqual(stored.requestHash(), requestHash)) {
+      throw new IdempotencyKeyReusedException();
+    }
+    return stored.transaction();
   }
 
   // Spec D6: after the PENDING insert the request may already have reached the provider, so an

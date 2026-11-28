@@ -373,6 +373,52 @@ class ExecuteTransactionTest {
     assertThat(repository.rows()).containsExactly(result);
   }
 
+  @ParameterizedTest(name = "{0} changed")
+  @CsvSource({
+    "accountId, account-2, CREDIT, 1500.00, salary",
+    "type, account-1, DEBIT, 1500.00, salary",
+    "amount, account-1, CREDIT, 1500.01, salary",
+    "description, account-1, CREDIT, 1500.00, payroll"
+  })
+  void theSameKeyWithDifferentContentIsRejectedAndChangesNothing(
+      String changed,
+      String accountId,
+      TransactionType type,
+      BigDecimal amount,
+      String description) {
+    var first = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThatThrownBy(
+            () -> executeTransaction.execute(accountId, type, amount, "MXN", description, "key-1"))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).containsExactly(first);
+  }
+
+  @Test
+  void anEmptyDescriptionAndAnAbsentOneAreDifferentContent() {
+    executeKeyed("key-1", "1500.00", "");
+    assertThatThrownBy(() -> executeKeyed("key-1", "1500.00", null))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+
+    executeKeyed("key-2", "1500.00", null);
+    assertThatThrownBy(() -> executeKeyed("key-2", "1500.00", ""))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+
+    assertThat(provider.requests()).hasSize(2);
+  }
+
+  @Test
+  void theReuseErrorRevealsNeitherTheKeyNorTheStoredContent() {
+    executeKeyed("secret-key-1", "1500.00", "salary");
+
+    assertThatThrownBy(() -> executeKeyed("secret-key-1", "1500.01", "salary"))
+        .isInstanceOf(IdempotencyKeyReusedException.class)
+        .message()
+        .doesNotContain("secret-key-1", "account-1", "salary", "1500");
+  }
+
   private Transaction executeKeyed(String key, String amount, String description) {
     return executeTransaction.execute(
         "account-1", TransactionType.CREDIT, new BigDecimal(amount), "MXN", description, key);
