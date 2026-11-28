@@ -13,6 +13,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -280,6 +286,61 @@ class IdempotencyApiIT {
 
     assertThat(valid.statusCode()).isEqualTo(201);
     assertOneProviderCallAndOneRow();
+  }
+
+  // Spec AC 23. The provider delay keeps the winner inside its call while the others arrive, so
+  // they read either the PENDING row or, once the winner is done, the final one.
+  @Test
+  void tenSimultaneousRequestsWithTheSameKeyCreateOneTransaction() throws Exception {
+    PROVIDER.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withFixedDelay(400)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"transactionId": "provider-tx-1", "status": "APPROVED",
+                         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31.654321Z"}
+                        """)));
+    var clients = 10;
+    var barrier = new CyclicBarrier(clients);
+    var executor = Executors.newFixedThreadPool(clients);
+    List<HttpResponse<String>> responses;
+    try (var http1 = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+      List<Callable<HttpResponse<String>>> calls = new ArrayList<>();
+      for (var i = 0; i < clients; i++) {
+        calls.add(() -> {
+          var request =
+              HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+                  .header("Content-Type", "application/json")
+                  .header("Idempotency-Key", KEY)
+                  .POST(HttpRequest.BodyPublishers.ofString(credit("1500.00", "\"Payroll\"")))
+                  .build();
+          barrier.await(10, TimeUnit.SECONDS);
+          return http1.send(request, HttpResponse.BodyHandlers.ofString());
+        });
+      }
+      responses = new ArrayList<>();
+      for (var future : executor.invokeAll(calls, 30, TimeUnit.SECONDS)) {
+        responses.add(future.get());
+      }
+    } finally {
+      executor.shutdownNow();
+    }
+
+    assertThat(responses).hasSize(clients);
+    assertThat(responses).extracting(HttpResponse::statusCode).containsOnly(201, 202);
+    assertThat(responses).extracting(HttpResponse::statusCode).contains(201);
+    for (var response : responses) {
+      var expected = response.statusCode() == 201 ? "EXECUTED" : "PENDING";
+      assertThat(json.readTree(response.body()).get("status").stringValue()).isEqualTo(expected);
+    }
+    assertThat(responses.stream().map(this::idOf).distinct()).hasSize(1);
+    assertOneProviderCallAndOneRow();
+    assertThat(jdbc.sql("SELECT idempotency_key FROM transactions").query(String.class).single())
+        .isEqualTo(KEY);
   }
 
   private void assertInvalidKey(HttpResponse<String> response) {
