@@ -398,6 +398,39 @@ class IdempotencyApiIT {
     }
   }
 
+  // Spec D3 and D8: the request is fully validated before the key is looked up, so a stored key
+  // never turns an invalid request into a 409.
+  @Test
+  void anInvalidRequestWithAStoredKeyIsReportedForItsOwnError() throws Exception {
+    stubApproved();
+    assertThat(postTransaction(KEY, credit("1500.00", "\"Payroll\"")).statusCode()).isEqualTo(201);
+
+    var tooLow = postTransaction(KEY, credit("1.00", "\"Payroll\""));
+    var badScale = postTransaction(KEY, credit("10.001", "\"Payroll\""));
+    var unknownField =
+        postTransaction(
+            KEY,
+            """
+            {"accountId": "account-1", "type": "CREDIT", "amount": 1500.00,
+             "currency": "MXN", "description": "Payroll", "extra": 1}
+            """);
+
+    assertThat(tooLow.statusCode()).isEqualTo(422);
+    assertThat(json.readTree(tooLow.body()).get("code").stringValue()).isEqualTo("AMOUNT_TOO_LOW");
+    assertThat(badScale.statusCode()).isEqualTo(400);
+    assertThat(json.readTree(badScale.body()).get("code").stringValue())
+        .isEqualTo("INVALID_AMOUNT_SCALE");
+    assertThat(unknownField.statusCode()).isEqualTo(400);
+    assertThat(json.readTree(unknownField.body()).get("code").stringValue())
+        .isEqualTo("UNKNOWN_FIELD");
+    assertOneProviderCallAndOneRow();
+    var stored =
+        jdbc.sql("SELECT status, amount FROM transactions")
+            .query((rs, n) -> rs.getString("status") + " " + rs.getBigDecimal("amount"))
+            .single();
+    assertThat(stored).isEqualTo("EXECUTED 1500.00");
+  }
+
   private void assertInvalidKey(HttpResponse<String> response) {
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(response.headers().firstValue("Content-Type"))
