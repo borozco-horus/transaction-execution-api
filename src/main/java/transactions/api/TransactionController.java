@@ -62,10 +62,15 @@ class TransactionController {
       throw new InvalidRequestException(INVALID_IDEMPOTENCY_KEY, null);
     }
     var key = values.getFirst();
-    if (key.isBlank() || key.codePointCount(0, key.length()) > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    if (key.isEmpty() || key.length() > MAX_IDEMPOTENCY_KEY_LENGTH || !isPrintableAscii(key)) {
       throw new InvalidRequestException(INVALID_IDEMPOTENCY_KEY, null);
     }
     return key;
+  }
+
+  // Spec D8: 0x21 to 0x7E, so no space, control or non-ASCII character.
+  private static boolean isPrintableAscii(String key) {
+    return key.chars().allMatch(c -> c >= '!' && c <= '~');
   }
 
   private static ProblemDetail providerNotReached(Transaction transaction, HttpStatus status) {

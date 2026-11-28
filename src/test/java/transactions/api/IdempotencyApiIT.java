@@ -9,20 +9,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -210,9 +217,76 @@ class IdempotencyApiIT {
   }
 
   @ParameterizedTest(name = "blank key #{index}")
-  @ValueSource(strings = {"", "   ", "\t"})
+  @ValueSource(strings = {"", " ", "   ", "\t"})
   void aBlankKeyIsRejected(String key) throws Exception {
     assertInvalidKey(send(credit("1500.00", "\"Payroll\""), key));
+  }
+
+  @ParameterizedTest(name = "key with whitespace #{index}")
+  @ValueSource(strings = {"a b", "a\tb"})
+  void aKeyWithAnInnerSpaceOrTabIsRejected(String key) throws Exception {
+    var response = send(credit("1500.00", "\"Payroll\""), key);
+
+    assertInvalidKey(response);
+    assertThat(response.body()).doesNotContain(key);
+  }
+
+  // java.net.http replaces non-ASCII header characters with '?', so these bytes go over a socket.
+  @ParameterizedTest(name = "{0} bytes of {1}")
+  @CsvSource({"ISO-8859-1, key-é", "UTF-8, key-é", "UTF-8, é"})
+  void aKeyWithNonAsciiBytesIsRejected(String charset, String key) throws Exception {
+    var body = credit("1500.00", "\"Payroll\"");
+    var head =
+        ("POST /transactions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                + "Connection: close\r\nContent-Length: %d\r\nIdempotency-Key: ")
+            .formatted(body.getBytes(StandardCharsets.UTF_8).length);
+    String response;
+    try (var socket = new Socket()) {
+      socket.connect(new InetSocketAddress("localhost", port), 5000);
+      socket.setSoTimeout(5000);
+      var out = socket.getOutputStream();
+      out.write(head.getBytes(StandardCharsets.US_ASCII));
+      out.write(key.getBytes(Charset.forName(charset)));
+      out.write("\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+      out.write(body.getBytes(StandardCharsets.UTF_8));
+      out.flush();
+      response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+    }
+
+    assertThat(response).startsWith("HTTP/1.1 400");
+    var problem =
+        json.readTree(response.substring(response.indexOf('{'), response.lastIndexOf('}') + 1));
+    assertThat(problem.get("code").stringValue()).isEqualTo("INVALID_IDEMPOTENCY_KEY");
+    assertThat(problem.has("field")).isFalse();
+    assertThat(rowCount()).isZero();
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  @ParameterizedTest(name = "accepted key #{index}")
+  @ValueSource(strings = {"!~", "~", "!"})
+  void keysMadeOfTheBoundaryCharactersAreAccepted(String key) throws Exception {
+    stubApproved();
+
+    var response = send(credit("1500.00", "\"Payroll\""), key);
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    assertThat(jdbc.sql("SELECT idempotency_key FROM transactions").query(String.class).single())
+        .isEqualTo(key);
+  }
+
+  @Test
+  void aKeyOf64DifferentPrintableCharactersIsStoredExactly() throws Exception {
+    stubApproved();
+    var key =
+        IntStream.range(0x21, 0x21 + 64)
+            .mapToObj(c -> String.valueOf((char) c))
+            .collect(Collectors.joining());
+
+    var response = send(credit("1500.00", "\"Payroll\""), key);
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    assertThat(jdbc.sql("SELECT idempotency_key FROM transactions").query(String.class).single())
+        .isEqualTo(key);
   }
 
   @Test
