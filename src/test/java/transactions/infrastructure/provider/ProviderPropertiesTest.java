@@ -63,7 +63,27 @@ class ProviderPropertiesTest {
         .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
   }
 
-  // Uses the main application.properties; assumes PROVIDER_BASE_URL is not set where tests run.
+  @ParameterizedTest
+  @ValueSource(strings = {"/provider/v1", "provider.local/api", "ftp://provider.local"})
+  void startupFailsWithABaseUrlThatIsNotAbsoluteHttp(String baseUrl) {
+    runner
+        .withPropertyValues("transactions.provider.base-url=" + baseUrl)
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"http://provider.local", "https://provider.local:8443", "HTTPS://p.local"})
+  void acceptsAnAbsoluteHttpOrHttpsBaseUrl(String baseUrl) {
+    runner
+        .withPropertyValues("transactions.provider.base-url=" + baseUrl)
+        .run(context ->
+            assertThat(context.getBean(ProviderProperties.class).baseUrl())
+                .isEqualTo(URI.create(baseUrl)));
+  }
+
+  // Uses the main application.properties. PROVIDER_BASE_URL is pinned empty here; the runner's
+  // property values take precedence over the process environment.
   @Test
   void startupFailsWhenProviderBaseUrlIsNotSet() throws IOException {
     var main =
@@ -71,6 +91,7 @@ class ProviderPropertiesTest {
 
     runner
         .withPropertyValues(
+            "PROVIDER_BASE_URL=",
             "transactions.provider.base-url=" + main.getProperty("transactions.provider.base-url"))
         .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
   }

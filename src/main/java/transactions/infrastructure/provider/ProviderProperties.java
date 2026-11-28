@@ -16,6 +16,12 @@ public record ProviderProperties(
     if (baseUrl == null || baseUrl.toString().isBlank()) {
       throw new IllegalArgumentException("transactions.provider.base-url is required");
     }
+    // A relative URL has no scheme, so this also requires an absolute URL.
+    if (!"http".equalsIgnoreCase(baseUrl.getScheme())
+        && !"https".equalsIgnoreCase(baseUrl.getScheme())) {
+      throw new IllegalArgumentException(
+          "transactions.provider.base-url must be an absolute http or https URL");
+    }
     requirePositive(connectTimeout, "transactions.provider.connect-timeout");
     requirePositive(responseTimeout, "transactions.provider.response-timeout");
   }
