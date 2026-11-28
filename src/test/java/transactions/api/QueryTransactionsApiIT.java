@@ -131,6 +131,83 @@ class QueryTransactionsApiIT {
         .startsWith("application/json");
   }
 
+  @Test
+  void filtersByAccountId() throws Exception {
+    var rows = insertMixedRows();
+
+    assertThat(idsOf("/transactions?accountId=account-A"))
+        .containsExactly(id(rows, 5), id(rows, 2), id(rows, 1), id(rows, 0));
+  }
+
+  @Test
+  void filtersByStatus() throws Exception {
+    var rows = insertMixedRows();
+
+    assertThat(idsOf("/transactions?status=PENDING"))
+        .containsExactly(id(rows, 3), id(rows, 2), id(rows, 0));
+  }
+
+  @Test
+  void filtersByType() throws Exception {
+    var rows = insertMixedRows();
+
+    assertThat(idsOf("/transactions?type=CREDIT"))
+        .containsExactly(id(rows, 3), id(rows, 1), id(rows, 0));
+  }
+
+  @Test
+  void combinedFiltersAllHaveToMatch() throws Exception {
+    var rows = insertMixedRows();
+
+    assertThat(idsOf("/transactions?accountId=account-A&status=PENDING&type=CREDIT"))
+        .containsExactly(id(rows, 0));
+  }
+
+  @Test
+  void decodesAndDoesNotTrimTheAccountId() throws Exception {
+    var spaced = insertRow("acc 1/\u00fc", TransactionType.CREDIT, false, "2026-11-27T10:00:00Z");
+    insertRow("acc 1/\u00fc ", TransactionType.CREDIT, false, "2026-11-27T11:00:00Z");
+    insertRow("acc 1/u", TransactionType.CREDIT, false, "2026-11-27T12:00:00Z");
+
+    assertThat(idsOf("/transactions?accountId=acc%201%2F%C3%BC"))
+        .containsExactly(spaced.id().toString());
+  }
+
+  // Index 0 to 5 are created one hour apart, oldest first.
+  private List<Transaction> insertMixedRows() {
+    return List.of(
+        insertRow("account-A", TransactionType.CREDIT, false, "2026-11-27T10:00:00Z"),
+        insertRow("account-A", TransactionType.CREDIT, true, "2026-11-27T11:00:00Z"),
+        insertRow("account-A", TransactionType.DEBIT, false, "2026-11-27T12:00:00Z"),
+        insertRow("account-B", TransactionType.CREDIT, false, "2026-11-27T13:00:00Z"),
+        insertRow("account-B", TransactionType.DEBIT, true, "2026-11-27T14:00:00Z"),
+        insertRow("account-A", TransactionType.DEBIT, true, "2026-11-27T15:00:00Z"));
+  }
+
+  private Transaction insertRow(
+      String accountId, TransactionType type, boolean unknown, String createdAt) {
+    var pending =
+        Transaction.pending(
+            UUID.randomUUID(),
+            accountId,
+            new TransactionOrder(type, new BigDecimal("10.00"), "MXN"),
+            null,
+            Instant.parse(createdAt));
+    var row = unknown ? pending.unknown() : pending;
+    repository.insert(row);
+    return row;
+  }
+
+  private static String id(List<Transaction> rows, int index) {
+    return rows.get(index).id().toString();
+  }
+
+  private List<String> idsOf(String path) throws Exception {
+    var response = get(path);
+    assertThat(response.statusCode()).isEqualTo(200);
+    return ids(json.readTree(response.body()).get("items"));
+  }
+
   private Transaction insert(UUID id, Instant createdAt) {
     var row =
         Transaction.pending(
