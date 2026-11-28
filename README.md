@@ -196,9 +196,10 @@ GitHub Flow: short-lived branches off `main`, one pull request per change, merge
 
 ## Use of AI
 
-Built with Claude Code (Anthropic) under the owner's direction:
-- **Architect session.** It proposed the spec items, ADRs and architecture, which the owner accepted, amended or rejected. It also split the work into one branch per feature, briefed each TDD cycle, reviewed every diff, made the commits and opened the pull requests.
+Built with Claude Code (Anthropic) from the owner's prompts. Claude Code drafted the spec, the ADRs, the architecture and the code. The owner used a separate Claude chat as an advisor: it reviewed each Claude Code report and wrote the next prompt with the owner. The owner approved every decision, commit and merge.
+
+- **Architect session (Claude Code).** It turned the prompts into spec items, ADRs and one branch per feature. It briefed each TDD cycle, reviewed every diff, made the commits and opened the pull requests.
 - **Developer subagent.** It implemented one cycle at a time, test first. It showed the real red before each production change. When a test passed without a production change, it proved the test's value with mutations, made by bash scripts that copy, mutate, run, restore and check with `cmp`/`sha1sum`.
 - **Blind spec-reviewer subagent.** It got only the spec and the diff, ignored the author's claims, and reported evidence-backed findings against the acceptance criteria. It ran on the feature branches, and real findings were fixed in follow-up commits.
 - **Guardrails.** `.claude/settings.json` denies force-pushes, pushes to `main` and `gh pr merge`. It asks before `git merge`, `rebase`, `reset`, `rm` and edits to protected files (`CLAUDE.md`, `.claude/**`, `pom.xml`, workflows, `scripts/verify.sh`).
-- **The owner (human).** Approved every decision labeled DECISION in the spec and every ADR (including exceptions such as PostgreSQL 18.7 instead of 19.0), approved new dependencies, reviewed and merged every pull request, and is responsible for every line delivered.
+- **The owner (human).** Wrote the prompts with the advisor chat. Approved every decision labeled DECISION in the spec, every ADR (including exceptions such as PostgreSQL 18.7 instead of 19.0), every new dependency, every commit and every merge. The owner is responsible for every line delivered.
