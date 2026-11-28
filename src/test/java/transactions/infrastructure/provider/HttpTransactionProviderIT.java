@@ -125,6 +125,37 @@ class HttpTransactionProviderIT {
         .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", "Balance too low"));
   }
 
+  // Spec A8 and AC 17.
+  @Test
+  void approvedResponseWithExtraRootAndNestedFieldsIsApproved() {
+    stubResponse(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z", "fee": 1.5, "channel": "web",
+         "meta": {"region": "mx", "tags": ["a", "b"], "nested": {"level": 2}}}
+        """);
+
+    assertThat(provider.execute(pending()))
+        .isEqualTo(
+            new ProviderOutcome.Approved(
+                "provider-tx-1", new BigDecimal("2500.00"), Instant.parse("2026-11-27T10:15:31Z")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {422, 503})
+  void rejectedResponseWithExtraRootAndNestedFieldsIsRejected(int httpStatus) {
+    stubResponse(
+        httpStatus,
+        """
+        {"status": "REJECTED", "code": "INSUFFICIENT_FUNDS", "message": "Balance too low",
+         "retryAfter": 30, "details": {"reason": "limit", "codes": [1, 2], "inner": {"x": true}}}
+        """);
+
+    assertThat(provider.execute(pending()))
+        .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", "Balance too low"));
+  }
+
   @Test
   void rejectedResponseWithoutMessageHasNoMessage() {
     stubRejection(422, "INSUFFICIENT_FUNDS", null);

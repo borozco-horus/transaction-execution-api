@@ -119,7 +119,8 @@ class ExecuteTransactionApiIT {
     assertThat(body.get("providerTransactionId").stringValue()).isEqualTo("provider-tx-1");
     assertThat(body.get("rejectionCode").isNull()).isTrue();
     assertThat(body.get("rejectionMessage").isNull()).isTrue();
-    assertThat(body.get("createdAt").stringValue()).matches(".*T.*(\\.\\d{1,6})?Z");
+    assertThat(body.get("createdAt").stringValue())
+        .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z");
     PROVIDER.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
 
     var stored = repository.findById(id).orElseThrow();
@@ -225,6 +226,7 @@ class ExecuteTransactionApiIT {
 
   @ParameterizedTest(name = "{0} -> {1}")
   @CsvSource({
+    "10.001, INVALID_AMOUNT_SCALE",
     "1.001, INVALID_AMOUNT_SCALE",
     "100.123, INVALID_AMOUNT_SCALE",
     "1.0000000001, INVALID_AMOUNT_SCALE",
@@ -830,6 +832,26 @@ class ExecuteTransactionApiIT {
     assertThat(requests.getFirst().getBodyAsString())
         .contains("\"amount\":" + sent + ",")
         .doesNotContainIgnoringCase("e+");
+  }
+
+  // Spec A8 and AC 17: unknown provider fields, at the root or nested, are ignored.
+  @Test
+  void approvedProviderResponseWithExtraFieldsIsExecuted() throws Exception {
+    stubProvider(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED", "balance": 2500.00,
+         "executedAt": "2026-11-27T10:15:31Z", "fee": 1.5, "channel": "web",
+         "meta": {"region": "mx", "tags": ["a", "b"], "nested": {"level": 2}}}
+        """);
+
+    var response = postTransaction(order("CREDIT", "1500.00", "MXN"));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("status").stringValue()).isEqualTo("EXECUTED");
+    assertThat(body.get("providerTransactionId").stringValue()).isEqualTo("provider-tx-1");
+    assertThat(response.body()).doesNotContain("fee", "meta", "channel");
   }
 
   private static String order(String type, String amount, String currency) {
