@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -135,6 +137,61 @@ class TransactionsSchemaIT {
   }
 
   @Test
+  void rejectsTwoRowsWithTheSameIdempotencyKey() {
+    insertKeyed("key-1", hash(32));
+
+    assertThatThrownBy(() -> insertKeyed("key-1", hash(32)))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void storesManyRowsWithoutIdempotencyKey() {
+    insertKeyed(null, null);
+    insertKeyed(null, null);
+
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single())
+        .isEqualTo(2);
+  }
+
+  @Test
+  void limitsTheIdempotencyKeyTo64CodePoints() {
+    insertKeyed("💸".repeat(64), hash(32));
+
+    assertThatThrownBy(() -> insertKeyed("💸".repeat(65), hash(32)))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void rejectsAKeyWithoutHash() {
+    assertThatThrownBy(() -> insertKeyed("key-1", null))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void rejectsAHashWithoutKey() {
+    assertThatThrownBy(() -> insertKeyed(null, hash(32)))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @ParameterizedTest(name = "hash of {0} bytes")
+  @ValueSource(ints = {0, 31, 33})
+  void rejectsAHashThatIsNot32Bytes(int length) {
+    assertThatThrownBy(() -> insertKeyed("key-1", hash(length)))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void acceptsAHashOf32Bytes() {
+    insertKeyed("key-1", hash(32));
+
+    assertThat(
+            jdbc.sql("SELECT request_hash FROM transactions WHERE idempotency_key = 'key-1'")
+                .query(byte[].class)
+                .single())
+        .isEqualTo(hash(32));
+  }
+
+  @Test
   void hasTheQueryIndexesOfSpecD11() {
     var indexes =
         jdbc.sql("SELECT indexdef FROM pg_indexes WHERE tablename = 'transactions'")
@@ -178,6 +235,27 @@ class TransactionsSchemaIT {
             """)
         .params(row)
         .update();
+  }
+
+  private void insertKeyed(String key, byte[] hash) {
+    var row = pendingRow();
+    jdbc.sql(
+            """
+            INSERT INTO transactions (id, account_id, type, amount, currency, status, created_at,
+                idempotency_key, request_hash)
+            VALUES (:id, :account_id, :type, :amount, :currency, :status, :created_at,
+                :key, :hash)
+            """)
+        .params(row)
+        .param("key", key)
+        .param("hash", hash)
+        .update();
+  }
+
+  private static byte[] hash(int length) {
+    var bytes = new byte[length];
+    Arrays.fill(bytes, (byte) 7);
+    return bytes;
   }
 
   private static Map<String, Object> pendingRow() {

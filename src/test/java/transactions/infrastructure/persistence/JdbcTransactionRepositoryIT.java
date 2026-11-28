@@ -1,15 +1,18 @@
 package transactions.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import transactions.TestcontainersConfiguration;
 import transactions.domain.Transaction;
@@ -123,6 +126,68 @@ class JdbcTransactionRepositoryIT {
 
     assertThat(updated).isFalse();
     assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  @Test
+  void insertsAKeyedRowAndFindsItByKeyWithItsHash() {
+    var pending = pending(TransactionType.CREDIT, "1500.00", "Payroll");
+    var hash = hash(1);
+
+    var inserted = repository.insertIfKeyAbsent(pending, "key-1", hash);
+
+    assertThat(inserted).isTrue();
+    var found = repository.findByIdempotencyKey("key-1").orElseThrow();
+    assertThat(found.transaction()).isEqualTo(pending);
+    assertThat(found.requestHash()).hasSize(32).containsExactly(hash);
+  }
+
+  @Test
+  void keepsTheOriginalRowWhenTheKeyIsAlreadyTaken() {
+    var original = pending(TransactionType.CREDIT, "1500.00", "Payroll");
+    var other = pending(TransactionType.DEBIT, "20.00", "Other");
+    repository.insertIfKeyAbsent(original, "key-1", hash(1));
+
+    var inserted = repository.insertIfKeyAbsent(other, "key-1", hash(2));
+
+    assertThat(inserted).isFalse();
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single())
+        .isEqualTo(1);
+    var found = repository.findByIdempotencyKey("key-1").orElseThrow();
+    assertThat(found.transaction()).isEqualTo(original);
+    assertThat(found.requestHash()).containsExactly(hash(1));
+    assertThat(repository.findById(other.id())).isEmpty();
+  }
+
+  @Test
+  void failsWhenAKeyedInsertDuplicatesAnExistingId() {
+    var existing = pending(TransactionType.CREDIT, "1500.00", "Payroll");
+    repository.insertIfKeyAbsent(existing, "key-1", hash(1));
+
+    assertThatThrownBy(() -> repository.insertIfKeyAbsent(existing, "key-2", hash(2)))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void findsNothingForAnUnknownKeyOrForAKeylessRow() {
+    repository.insert(pending(TransactionType.CREDIT, "1500.00", "Payroll"));
+
+    assertThat(repository.findByIdempotencyKey("unknown")).isEmpty();
+    assertThat(repository.findByIdempotencyKey("")).isEmpty();
+  }
+
+  @Test
+  void matchesTheKeyExactly() {
+    repository.insertIfKeyAbsent(
+        pending(TransactionType.CREDIT, "1500.00", null), "key-1", hash(1));
+
+    assertThat(repository.findByIdempotencyKey("Key-1")).isEmpty();
+    assertThat(repository.findByIdempotencyKey("key-%")).isEmpty();
+  }
+
+  private static byte[] hash(int seed) {
+    var bytes = new byte[32];
+    Arrays.fill(bytes, (byte) seed);
+    return bytes;
   }
 
   private static Transaction pending(TransactionType type, String amount, String description) {
