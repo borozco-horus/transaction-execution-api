@@ -34,7 +34,7 @@ import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
 
-// Spec D7 and AC 30 over HTTP.
+// Spec D7 and AC 30 to 33, 38 and 45 to 49 over HTTP.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class QueryTransactionsApiIT {
@@ -258,8 +258,7 @@ class QueryTransactionsApiIT {
 
   @ParameterizedTest
   @CsvSource({"status,executed", "type,credit"})
-  void rejectsAnInvalidEnumParameterWithoutQueryingOrEchoingIt(String name, String value)
-      throws Exception {
+  void rejectsAnInvalidEnumParameterWithoutEchoingIt(String name, String value) throws Exception {
     insertMixedRows();
 
     var response = get("/transactions?" + name + "=" + value);

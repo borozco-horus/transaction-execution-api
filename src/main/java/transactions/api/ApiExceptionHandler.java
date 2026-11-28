@@ -84,8 +84,10 @@ class ApiExceptionHandler {
     return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(problem);
   }
 
-  // Spec D7 and AC 49: Tomcat raises this while decoding the query string, before any parameter
-  // exists, so there is no field to report and the message (which may echo input) is dropped.
+  // Spec D7 and AC 49: Tomcat parses parameters lazily, here while the @RequestParam map is bound,
+  // and throws this for any request-format error (bad percent-encoding, too many parameters). No
+  // single parameter is to blame, so there is no field; the message can echo input, so it is
+  // dropped.
   @ExceptionHandler(InvalidParameterException.class)
   ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
     return badRequest("MALFORMED_REQUEST", null);
