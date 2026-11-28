@@ -26,4 +26,19 @@ class TransactionOrderTest {
     assertThatCode(() -> new TransactionOrder(type, new BigDecimal("1.01"), "MXN"))
         .doesNotThrowAnyException();
   }
+
+  @ParameterizedTest
+  @CsvSource({"DEBIT, 10000.00", "CREDIT, 10000.01", "CREDIT, 1000000.00"})
+  void acceptsDebitUpToTheLimitAndCreditAboveIt(TransactionType type, BigDecimal amount) {
+    assertThatCode(() -> new TransactionOrder(type, amount, "MXN")).doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"10000.01", "10000.010", "1000000.00"})
+  void rejectsDebitAboveTheLimit(BigDecimal amount) {
+    assertThatThrownBy(() -> new TransactionOrder(TransactionType.DEBIT, amount, "MXN"))
+        .isInstanceOfSatisfying(
+            BusinessRuleException.class,
+            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.DEBIT_LIMIT_EXCEEDED));
+  }
 }
