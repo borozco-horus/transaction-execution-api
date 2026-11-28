@@ -12,6 +12,7 @@ class InMemoryTransactionRepository implements TransactionRepository {
   private final List<Transaction> rows = new ArrayList<>();
   private boolean updatesMatchNoRow;
   private RuntimeException readFailure;
+  private RuntimeException updateFailure;
 
   @Override
   public void insert(Transaction pending) {
@@ -20,6 +21,9 @@ class InMemoryTransactionRepository implements TransactionRepository {
 
   @Override
   public boolean updateIfPending(Transaction completed) {
+    if (updateFailure != null) {
+      throw updateFailure;
+    }
     if (updatesMatchNoRow) {
       return false;
     }
@@ -51,6 +55,10 @@ class InMemoryTransactionRepository implements TransactionRepository {
 
   void makeUpdatesMatchNoRow() {
     updatesMatchNoRow = true;
+  }
+
+  void failUpdatesWith(RuntimeException failure) {
+    updateFailure = failure;
   }
 
   void failReadsWith(RuntimeException failure) {

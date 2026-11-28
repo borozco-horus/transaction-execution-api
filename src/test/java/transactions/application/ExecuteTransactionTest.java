@@ -23,6 +23,9 @@ import transactions.domain.TransactionViolationException;
 
 class ExecuteTransactionTest {
 
+  // Database errors can echo row values, so their message must never reach the log.
+  private static final String SENSITIVE_ERROR =
+      "duplicate key: Key (account_id, amount)=(account-1, 1500.00)";
   private static final Instant NOW = Instant.parse("2026-11-27T10:15:30.123456Z");
 
   private final InMemoryTransactionRepository repository = new InMemoryTransactionRepository();
@@ -191,15 +194,39 @@ class ExecuteTransactionTest {
   @Test
   void whenTheFinalUpdateMatchesNoRowAndTheReReadFailsItRespondsPending() {
     repository.makeUpdatesMatchNoRow();
-    var readFailure = new IllegalStateException("database unavailable");
-    repository.failReadsWith(readFailure);
+    repository.failReadsWith(new IllegalStateException(SENSITIVE_ERROR));
 
     Transaction result = executeCredit();
 
     assertThat(result).isEqualTo(provider.requests().getFirst());
+    assertOneLogLineWithoutSensitiveData(result, "UNKNOWN");
+    assertThat(logs.list.getFirst().getFormattedMessage())
+        .contains(IllegalStateException.class.getName());
+  }
+
+  @Test
+  void whenTheFinalSaveFailsItRespondsPendingAndLogsWithoutSensitiveData() {
+    provider.respondWith(
+        new ProviderOutcome.Approved("provider-tx-1", new BigDecimal("2500.00"), NOW));
+    repository.failUpdatesWith(new IllegalStateException(SENSITIVE_ERROR));
+
+    Transaction result = executeCredit();
+
+    assertThat(result).isEqualTo(provider.requests().getFirst());
+    assertThat(result.status()).isEqualTo(TransactionStatus.PENDING);
+    assertThat(repository.rows()).containsExactly(result);
+    assertOneLogLineWithoutSensitiveData(result, "EXECUTED");
+    assertThat(logs.list.getFirst().getFormattedMessage())
+        .contains("provider-tx-1", IllegalStateException.class.getName());
+  }
+
+  private void assertOneLogLineWithoutSensitiveData(Transaction result, String outcome) {
     assertThat(logs.list).hasSize(1);
-    assertThat(logs.list.getFirst().getThrowableProxy().getMessage())
-        .isEqualTo("database unavailable");
+    ILoggingEvent line = logs.list.getFirst();
+    assertThat(line.getFormattedMessage())
+        .contains(result.id().toString(), outcome)
+        .doesNotContain("account-1", "1500.00");
+    assertThat(line.getThrowableProxy()).isNull();
   }
 
   @Test

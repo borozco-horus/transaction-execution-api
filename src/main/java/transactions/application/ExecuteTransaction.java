@@ -10,6 +10,8 @@ import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
 
+// Log lines carry only the id, the outcome, the provider transaction id and the exception type:
+// exception messages from the database can echo row values such as accountId (spec D10).
 public class ExecuteTransaction {
 
   private static final Logger log = LoggerFactory.getLogger(ExecuteTransaction.class);
@@ -44,14 +46,27 @@ public class ExecuteTransaction {
           case ProviderOutcome.Unknown unknown -> pending.unknown();
           case ProviderOutcome.NotReached notReached -> pending.failed();
         };
-    if (repository.updateIfPending(completed)) {
+    boolean updated;
+    try {
+      updated = repository.updateIfPending(completed);
+    } catch (RuntimeException e) {
+      log.error(
+          "Final save failed, transaction stays PENDING: id={}, outcome={},"
+              + " providerTransactionId={}, errorType={}",
+          pending.id(),
+          completed.status(),
+          completed.providerTransactionId(),
+          e.getClass().getName());
+      return pending;
+    }
+    if (updated) {
       return completed;
     }
     return persistedAfterMissedUpdate(pending, completed);
   }
 
   // Spec D10: nothing is overwritten. The response follows the persisted row, or stays PENDING
-  // when the row cannot be read or is still PENDING. Log lines never carry accountId or bodies.
+  // when the row cannot be read or is still PENDING.
   private Transaction persistedAfterMissedUpdate(Transaction pending, Transaction completed) {
     Optional<Transaction> persisted;
     try {
@@ -59,11 +74,11 @@ public class ExecuteTransaction {
     } catch (RuntimeException e) {
       log.warn(
           "Final update matched no PENDING row and the re-read failed: id={}, outcome={},"
-              + " providerTransactionId={}",
+              + " providerTransactionId={}, errorType={}",
           pending.id(),
           completed.status(),
           completed.providerTransactionId(),
-          e);
+          e.getClass().getName());
       return pending;
     }
     log.warn(
