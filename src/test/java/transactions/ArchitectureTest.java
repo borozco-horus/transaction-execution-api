@@ -29,7 +29,6 @@ class ArchitectureTest {
   private static final String SPRING_TRANSACTIONAL =
       "org.springframework.transaction.annotation.Transactional";
   private static final String JAKARTA_TRANSACTIONAL = "jakarta.transaction.Transactional";
-  private static final String JPA_ENTITY = "jakarta.persistence.Entity";
 
   @ArchTest
   static void productionClassesResideInKnownLayers(JavaClasses classes) {
@@ -141,28 +140,16 @@ class ArchitectureTest {
         classes);
   }
 
-  // Tested only with a temporary stand-in jakarta.persistence.Entity annotation; test it again
-  // with a violation once JPA is on the classpath.
   @ArchTest
-  static void entitiesResideInPersistence(JavaClasses classes) {
-    check(
-        classes().that().areAnnotatedWith(JPA_ENTITY).should().resideInAPackage(PERSISTENCE),
-        classes.stream().noneMatch(javaClass -> javaClass.isAnnotatedWith(JPA_ENTITY)),
-        classes);
-  }
-
-  // Tested only with a temporary stand-in jakarta.persistence.Entity annotation; test it again
-  // with a violation once JPA is on the classpath.
-  @ArchTest
-  static void apiDoesNotUseEntities(JavaClasses classes) {
+  static void onlyPersistenceUsesSqlAndJdbc(JavaClasses classes) {
     check(
         noClasses()
             .that()
-            .resideInAPackage(API)
+            .resideOutsideOfPackage(PERSISTENCE)
             .should()
             .dependOnClassesThat()
-            .areAnnotatedWith(JPA_ENTITY),
-        classes.that(resideInAPackage(API)).isEmpty(),
+            .resideInAnyPackage("java.sql..", "org.springframework.jdbc.."),
+        classes.that(resideOutsideOfPackages(PERSISTENCE)).isEmpty(),
         classes);
   }
 

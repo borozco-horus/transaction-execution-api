@@ -16,6 +16,7 @@ Sources consulted on 2026-11-26 (Maven Central metadata read at 2026-11-27T01:31
 | Maven Wrapper | 3.3.4, type `only-script` | no | Maven Central; maven.apache.org/tools/wrapper |
 | PostgreSQL server | 18.7 (image `postgres:18.7`) | n/a | postgresql.org (18.7 released 2026-11-12, supported until 2030-11-14); image tag pulled and run in group 1 |
 | PostgreSQL JDBC driver | 42.7.14 | yes | Boot 4.2.0 BOM; Maven Central |
+| Spring JDBC (`JdbcClient`, via `spring-boot-starter-jdbc`) | Spring Framework 7.1.0 | yes | Boot 4.2.0 BOM (`spring-framework.version`) |
 | Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`) | 12.11.0 | yes | Boot 4.2.0 BOM; Boot how-to "use `org.flywaydb:flyway-database-postgresql` with PostgreSQL" |
 | Testcontainers (`testcontainers-postgresql`) | 2.0.5 | yes | Boot 4.2.0 BOM; Maven Central; GitHub release 2.0.5 "Latest" |
 | JUnit Jupiter | 6.1.3 | yes | Boot 4.2.0 BOM |
@@ -35,7 +36,7 @@ PostgreSQL JDBC 42.7.15 (2026-11-23, security release) was evaluated against the
 - The `ssl` value, `server_version` parsing and SASL fixes concern a malicious server or network attacker under `sslmode=prefer`. They are relevant if the database connection crosses an untrusted network, which is out of scope here.
 Revisit when Boot manages 42.7.15 or later, or if the connection crosses an untrusted network.
 
-Timing: Flyway, WireMock and JPA are added only in the phase that uses them. The skeleton phase uses Boot, the JDBC driver, Testcontainers, ArchUnit and Spotless.
+Timing: Flyway and WireMock are added only in the phase that uses them. JPA is not used (see Persistence access). The skeleton phase uses Boot, the JDBC driver, Testcontainers, ArchUnit and Spotless.
 
 ## Compatibility
 
@@ -64,7 +65,14 @@ Timing: Flyway, WireMock and JPA are added only in the phase that uses them. The
 - First run on PostgreSQL 19.0: `PostgresConnectionIT` passed, and a temporary Flyway probe applied and validated one migration (state SUCCESS) but logged "Using PostgreSQL 19.0 which is newer than the version Flyway has been verified with. The latest verified version of PostgreSQL is 18." The owner then approved PostgreSQL 18.7.
 - On PostgreSQL 18.7: `PostgresConnectionIT` connects to `postgres:18.7` through Testcontainers 2.0.5 on Docker 29.9.2. The compose service reaches `healthy` and reports `18.7 (Debian 18.7-1.pgdg13+5)`. The temporary Flyway probe (`spring-boot-starter-flyway` + `flyway-database-postgresql`, one migration with `NUMERIC(19, 2)` and `TIMESTAMPTZ`) applied and validated with no version warning, then was removed.
 - With Flyway on the classpath, Maven logged `Could not transfer metadata /.meta/prefixes.txt` with HTTP 401 for two repositories declared in `flyway-parent-12.11.0.pom`: `flyway-community-db-support` (maven.pkg.github.com) and `MavenFeed` (red-gate.pkgs.visualstudio.com). The build succeeded. Re-check in the persistence phase.
-- `ddl-auto=validate` and `open-in-view=false` are not set yet: JPA is not part of the skeleton. They are set when JPA is added.
+- `ddl-auto` and `open-in-view` do not apply: JPA is not used (see Persistence access).
+
+## Persistence access (2026-11-28)
+Decision: Spring JDBC (`JdbcClient`) with explicit SQL and Flyway migrations. No JPA or Hibernate. Approved by the owner on 2026-11-28.
+- The two writes that carry the correctness of the flow are single SQL statements: the atomic PENDING insert with the idempotency key (ADR 0002) and the final `UPDATE ... WHERE status = 'PENDING'` whose row count tells the use case whether it applied (spec D10). With explicit SQL both are visible in the adapter.
+- There is no entity/domain mapping: rows map directly to the domain `Transaction`.
+- Without Hibernate there is no `ddl-auto=validate`. The match between the Flyway schema and the adapter's SQL is tested by integration tests against real PostgreSQL 18.7 (Testcontainers).
+- Flyway verification: `spring-boot-dependencies` 4.2.0 manages `flyway.version` 12.11.0 (local BOM read on 2026-11-28). Flyway 12.11.0 with PostgreSQL 18.7 was tested in group 1 (see Compatibility). The HTTP 401 metadata warnings from `flyway-parent` are re-checked when Flyway is added to `pom.xml`.
 
 ## Maven distribution checksum
 `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` (documented property). Apache publishes SHA-512 and a PGP signature, not SHA-256 (Central has `.sha512` and `.asc`, `.sha256` returns 404). Procedure: download `apache-maven-3.10.2-bin.zip`, verify it against the official `.sha512` from downloads.apache.org and Maven Central, then compute its SHA-256. The SHA-256 is derived locally, not published.
