@@ -30,6 +30,21 @@ This starts three services, with every port bound to `127.0.0.1` (host ports are
 
 Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /transactions?limit=1`, so it also checks the database.
 
+`docker compose` stops before creating any container if `.env` is missing or a key is empty, and it names the key (`required variable APP_PORT is missing a value`).
+
+If a host port is taken, `up` fails with `Bind for 127.0.0.1:8080 failed: port is already allocated`. Pick free ports in `.env`, for example `APP_PORT=18080` and `PROVIDER_PORT=18089`, run `docker compose up -d --wait` again and use those ports in the curl commands. For the local run below, also change the port in `DB_URL` when you change `POSTGRES_PORT`, and in `PROVIDER_BASE_URL` when you change `PROVIDER_PORT`.
+
+Tested on 2026-11-28 on Linux amd64 with Docker 29.9.2 and Compose v5.6.1:
+- Five cold starts in a row (`down -v`, then `up -d --build --wait`), each healthy in about 11 s and answering 201.
+- A cold start with the app limited to 1 CPU and 768 MB: the JVM saw both limits and its heap ceiling was 576 MiB (`-XX:MaxRAMPercentage=75`). Spring started in 3.0 s and used 156 MiB after 50 requests.
+- With 0.5 CPU, Spring started in 6.1 s.
+- `docker compose build --no-cache` from a fresh clone, on an empty BuildKit builder.
+- A checkout with `core.autocrlf=true`.
+- A clone made with `umask 027`.
+- `docker compose restart app`, and stopping and starting `postgres` while the app runs (503 while it is down, then 2xx with no manual step).
+
+The pinned images are multi-platform and include linux/arm64 (`docker buildx imagetools inspect`), but no arm64, macOS or Windows host was tested.
+
 The provider mock chooses its outcome by `accountId`:
 
 | `accountId` | Provider answer | API result |
@@ -183,7 +198,7 @@ The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{
 - `UNKNOWN` and stale `PENDING` transactions need manual reconciliation. There is no reconciliation job, outbox, retry or circuit breaker.
 - Idempotency keys never expire.
 - Offset pagination limits are described above. A `status` or `type` filter without `accountId` has no dedicated index.
-- The pool waits at most 2 s for a connection. With the database down, a request answers 503 after about 2 s. When the pool is exhausted, a request also fails after 2 s: with 503 before the PENDING insert, or with 202 PENDING if the final save gets no connection (spec D10). The pool size is Hikari's default and is not tuned.
+- The pool waits at most 2 s for a connection. With the database down, a request answers 503 within about 2 s. When the pool is exhausted, a request also fails after 2 s: with 503 before the PENDING insert, or with 202 PENDING if the final save gets no connection (spec D10). The pool size is Hikari's default and is not tuned.
 - No metrics, tracing or health endpoint: Actuator is not included. The compose healthcheck uses `GET /transactions?limit=1`.
 - The provider mock is static: `balance` is always 5500.00 and no account state is kept.
 - The image build skips tests, because they run in `verify.sh`. CI builds the image on pull requests but does not start it.
