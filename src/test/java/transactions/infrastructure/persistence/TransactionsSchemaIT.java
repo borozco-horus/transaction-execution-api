@@ -149,6 +149,23 @@ class TransactionsSchemaIT {
                 + " (created_at DESC, id DESC)");
   }
 
+  @Test
+  void noIndexStartsWithStatusOrType() {
+    var leadingColumns =
+        jdbc.sql(
+                """
+                SELECT a.attname
+                FROM pg_index i
+                JOIN pg_class t ON t.oid = i.indrelid
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
+                WHERE t.relname = 'transactions'
+                """)
+            .query(String.class)
+            .list();
+
+    assertThat(leadingColumns).isNotEmpty().doesNotContain("status", "type");
+  }
+
   private void insert(Map<String, Object> row) {
     jdbc.sql(
             """
