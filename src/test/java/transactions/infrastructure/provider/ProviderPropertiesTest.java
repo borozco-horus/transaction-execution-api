@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
 
@@ -90,16 +91,21 @@ class ProviderPropertiesTest {
                 .isEqualTo(URI.create(baseUrl)));
   }
 
-  // Uses the main application.properties. PROVIDER_BASE_URL is pinned empty here; the runner's
-  // property values take precedence over the process environment.
+  // Uses the main application.properties with PROVIDER_BASE_URL truly absent: the process
+  // environment and system properties are removed, so the placeholder falls back to its default,
+  // and a default URL there would let the application start without configuration.
   @Test
   void startupFailsWhenProviderBaseUrlIsNotSet() throws IOException {
     var main =
         PropertiesLoaderUtils.loadProperties(new ClassPathResource("application.properties"));
 
     runner
+        .withInitializer(context -> {
+          var sources = context.getEnvironment().getPropertySources();
+          sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+          sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+        })
         .withPropertyValues(
-            "PROVIDER_BASE_URL=",
             "transactions.provider.base-url=" + main.getProperty("transactions.provider.base-url"))
         .run(context -> assertStartupFailure(context.getStartupFailure(), "base-url"));
   }
