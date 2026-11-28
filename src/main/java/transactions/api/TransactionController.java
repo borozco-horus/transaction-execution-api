@@ -53,7 +53,7 @@ class TransactionController {
 
   // Raw field values are read because @RequestHeader String joins repeated fields with commas,
   // which would hide a second field and turn it into part of the key (spec D8).
-  private static String idempotencyKey(HttpHeaders headers) {
+  static String idempotencyKey(HttpHeaders headers) {
     var values = headers.get(IDEMPOTENCY_KEY_HEADER);
     if (values == null) {
       return null;
