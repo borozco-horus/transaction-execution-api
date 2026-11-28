@@ -712,7 +712,7 @@ class ExecuteTransactionApiIT {
         .isZero();
   }
 
-  // The message plus every exception message and stack frame in the cause chain.
+  // The message plus the class and message of every exception in the cause chain.
   private static String rendered(ILoggingEvent event) {
     var text = new StringBuilder(event.getFormattedMessage());
     for (var proxy = event.getThrowableProxy(); proxy != null; proxy = proxy.getCause()) {

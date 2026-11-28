@@ -138,7 +138,6 @@ class TransactionBoundaryApiIT {
       if (Instant.now().isAfter(deadline)) {
         throw new AssertionError("the provider did not receive the request within " + timeout);
       }
-      Thread.onSpinWait();
       Thread.sleep(10);
     }
   }
