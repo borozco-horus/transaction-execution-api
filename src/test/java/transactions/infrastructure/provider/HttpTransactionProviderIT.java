@@ -12,7 +12,10 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,8 +23,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.application.ProviderOutcome;
@@ -417,6 +422,75 @@ class HttpTransactionProviderIT {
     wireMock.verify(0, anyRequestedFor(urlEqualTo(target)));
     assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {429, 500, 503})
+  void errorResponseIsRequestedExactlyOnce(int httpStatus) {
+    stubRejection(httpStatus, "TRY_LATER", "Provider busy");
+
+    provider.execute(pending());
+
+    wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  @Test
+  @Timeout(10)
+  void responseSlowerThanTheResponseTimeoutIsUnknownAndRequestedOnce() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))
+                    .withFixedDelay(2_000)));
+
+    var outcome = shortTimeoutProvider(URI.create(wireMock.baseUrl())).execute(pending());
+
+    wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @ParameterizedTest
+  @EnumSource(Fault.class)
+  @Timeout(10)
+  void connectionDroppedAfterTheRequestArrivedIsUnknownAndRequestedOnce(Fault fault) {
+    wireMock.stubFor(post(EXECUTE_PATH).willReturn(aResponse().withFault(fault)));
+
+    var outcome = provider.execute(pending());
+
+    wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+  }
+
+  @Test
+  @Timeout(10)
+  void refusedConnectionIsNotReached() throws IOException {
+    int closedPort;
+    try (var socket = new ServerSocket(0)) {
+      closedPort = socket.getLocalPort();
+    }
+
+    var outcome =
+        shortTimeoutProvider(URI.create("http://localhost:" + closedPort)).execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+  }
+
+  @Test
+  @Timeout(10)
+  void unresolvableHostIsNotReached() {
+    // RFC 6761: .invalid never resolves.
+    var outcome = shortTimeoutProvider(URI.create("http://provider.invalid")).execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+  }
+
+  private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
+    return new HttpTransactionProvider(
+        new ProviderProperties(baseUrl, Duration.ofMillis(500), Duration.ofMillis(500)));
   }
 
   @Test

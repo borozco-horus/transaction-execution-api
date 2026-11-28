@@ -2,16 +2,19 @@ package transactions.infrastructure.provider;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.ConnectException;
 import java.net.http.HttpClient;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import transactions.application.ProviderOutcome;
 import transactions.application.TransactionProvider;
 import transactions.domain.Transaction;
@@ -54,6 +57,26 @@ public class HttpTransactionProvider implements TransactionProvider {
             .put("type", pending.type().name())
             .put("amount", pending.amount())
             .put("currency", pending.currency());
+    try {
+      return send(request);
+    } catch (ResourceAccessException e) {
+      return notSentOrUnknown(e);
+    }
+  }
+
+  // Spec D6: FAILED only where a test proves the request never left. Connection refused and an
+  // unresolvable host surface as ConnectException. A connect timeout is
+  // HttpConnectTimeoutException,
+  // which is not a ConnectException and stays UNKNOWN: this suite has no deterministic test for
+  // it. Response timeouts and dropped connections are UNKNOWN.
+  private static ProviderOutcome notSentOrUnknown(ResourceAccessException e) {
+    if (e.getCause() instanceof ConnectException) {
+      return new ProviderOutcome.NotReached();
+    }
+    return new ProviderOutcome.Unknown();
+  }
+
+  private ProviderOutcome send(ObjectNode request) {
     return client
         .post()
         .uri(EXECUTE_PATH)
