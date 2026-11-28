@@ -132,6 +132,20 @@ class IdempotencyApiIT {
   }
 
   @Test
+  void amountsThatDifferOnlyInTrailingZerosAreTheSameContent() throws Exception {
+    stubApproved();
+
+    var first = postTransaction(KEY, credit("1500.0", "\"Payroll\""));
+    var repeat = postTransaction(KEY, credit("1500.00", "\"Payroll\""));
+
+    assertThat(first.statusCode()).isEqualTo(201);
+    assertThat(repeat.statusCode()).isEqualTo(201);
+    assertThat(idOf(repeat)).isEqualTo(idOf(first));
+    assertThat(json.readTree(repeat.body())).isEqualTo(json.readTree(first.body()));
+    assertOneProviderCallAndOneRow();
+  }
+
+  @Test
   void anAbsentDescriptionAndANullOneAreTheSameContent() throws Exception {
     stubApproved();
 
