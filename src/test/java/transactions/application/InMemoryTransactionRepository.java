@@ -20,6 +20,16 @@ class InMemoryTransactionRepository implements TransactionRepository {
   }
 
   @Override
+  public boolean insertIfKeyAbsent(Transaction pending, String idempotencyKey, byte[] requestHash) {
+    throw new UnsupportedOperationException();
+  }
+
+  @Override
+  public Optional<KeyedTransaction> findByIdempotencyKey(String idempotencyKey) {
+    throw new UnsupportedOperationException();
+  }
+
+  @Override
   public boolean updateIfPending(Transaction completed) {
     if (updateFailure != null) {
       throw updateFailure;
