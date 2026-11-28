@@ -1,10 +1,12 @@
 package transactions.api;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.application.ExecuteTransaction;
@@ -15,6 +17,8 @@ import transactions.domain.TransactionStatus;
 @RequestMapping("/transactions")
 class TransactionController {
 
+  private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+
   private final ExecuteTransaction executeTransaction;
 
   TransactionController(ExecuteTransaction executeTransaction) {
@@ -22,11 +26,15 @@ class TransactionController {
   }
 
   @PostMapping
-  ResponseEntity<Object> execute(@RequestBody(required = false) ExecuteTransactionRequest request) {
+  ResponseEntity<Object> execute(
+      @RequestBody(required = false) ExecuteTransactionRequest request,
+      @RequestHeader HttpHeaders headers) {
     if (request == null) {
       throw new InvalidRequestException("MALFORMED_REQUEST", null);
     }
     request.requireFields();
+    var idempotencyKeys = headers.get(IDEMPOTENCY_KEY_HEADER);
+    var idempotencyKey = idempotencyKeys == null ? null : idempotencyKeys.getFirst();
     var transaction =
         executeTransaction.execute(
             request.accountId(),
@@ -34,7 +42,7 @@ class TransactionController {
             request.amount(),
             request.currency(),
             request.description(),
-            null);
+            idempotencyKey);
     var status = statusFor(transaction.status());
     if (transaction.status() == TransactionStatus.FAILED) {
       return ResponseEntity.status(status).body(providerNotReached(transaction, status));

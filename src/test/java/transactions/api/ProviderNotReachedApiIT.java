@@ -77,6 +77,36 @@ class ProviderNotReachedApiIT {
         .isEqualTo(1);
   }
 
+  @Test
+  void aRepeatWithTheSameKeyReturnsTheSame503WithoutANewRow() throws Exception {
+    var first = postWithKey("key-1");
+    var repeat = postWithKey("key-1");
+
+    assertThat(first.statusCode()).isEqualTo(503);
+    assertThat(repeat.statusCode()).isEqualTo(503);
+    var repeatBody = json.readTree(repeat.body());
+    assertThat(repeatBody.get("code").stringValue()).isEqualTo("PROVIDER_NOT_REACHED");
+    assertThat(repeatBody.get("transactionId").stringValue())
+        .isEqualTo(json.readTree(first.body()).get("transactionId").stringValue());
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single())
+        .isEqualTo(1);
+  }
+
+  private HttpResponse<String> postWithKey(String key) throws Exception {
+    var request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+            .header("Content-Type", "application/json")
+            .header("Idempotency-Key", key)
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    """
+                    {"accountId": "account-1", "type": "CREDIT", "amount": 1500.00,
+                     "currency": "MXN", "description": "Payroll"}
+                    """))
+            .build();
+    return http.send(request, HttpResponse.BodyHandlers.ofString());
+  }
+
   private static int closedPort() {
     try (var socket = new ServerSocket(0)) {
       return socket.getLocalPort();
