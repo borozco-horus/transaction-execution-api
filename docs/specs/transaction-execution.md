@@ -34,7 +34,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - A3 DECISION: `accountId` is required, non-blank, at most 64 characters. `description` is optional, at most 255 characters. An absent `description` and `null` are equivalent. An empty string `""` is kept as is and is distinct from `null`, including for the idempotency hash.
 - A4 ASSUMPTION: The provider mock is the only provider. Its URL and timeouts are configuration.
 - A5 DECISION: `amount` is sent to the provider as a JSON number with scale 2.
-- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable.
+- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable. Properties: `transactions.provider.base-url` (required, absolute `http` or `https` URL; set from `PROVIDER_BASE_URL`), `transactions.provider.connect-timeout` (default `2s`) and `transactions.provider.response-timeout` (default `5s`), both positive. The application does not start if any of them is invalid.
 - A7 DECISION: `createdAt` and `executedAt` are truncated (not rounded) to microseconds.
 - A8 DECISION: Unknown JSON fields in the request are rejected (400). Unknown fields in provider responses are ignored.
 
