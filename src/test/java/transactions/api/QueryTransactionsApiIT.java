@@ -3,10 +3,12 @@ package transactions.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -366,6 +368,33 @@ class QueryTransactionsApiIT {
     JsonNode body = json.readTree(response.body());
     assertThat(body.get("code").stringValue()).isEqualTo("UNKNOWN_QUERY_PARAMETER");
     assertThat(body.get("field").stringValue()).isEqualTo("a".repeat(64));
+  }
+
+  // Tomcat cannot decode these query strings; java.net.http would refuse to send them, so the
+  // request line is written to a socket.
+  @ParameterizedTest
+  @ValueSource(strings = {"accountId=%ZZ", "accountId=%", "accountId=%C3", "=x"})
+  void rejectsAQueryStringThatCannotBeDecoded(String query) throws Exception {
+    var raw = rawGet("/transactions?" + query);
+
+    assertThat(raw).startsWith("HTTP/1.1 400");
+    assertThat(raw).containsIgnoringCase("Content-Type: application/problem+json");
+    JsonNode body = json.readTree(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+    assertThat(body.get("code").stringValue()).isEqualTo("MALFORMED_REQUEST");
+    assertThat(body.has("field")).isFalse();
+    assertThat(raw).doesNotContain("ZZ", "%C3");
+    assertThat(get("/transactions").statusCode()).isEqualTo(200);
+  }
+
+  private String rawGet(String target) throws Exception {
+    try (var socket = new Socket("localhost", port)) {
+      socket
+          .getOutputStream()
+          .write(
+              ("GET " + target + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                  .getBytes(StandardCharsets.ISO_8859_1));
+      return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    }
   }
 
   // Index 0 to 5 are created one hour apart, oldest first.
