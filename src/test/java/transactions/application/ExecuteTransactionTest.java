@@ -236,6 +236,27 @@ class ExecuteTransactionTest {
     assertThat(logs.list).isEmpty();
   }
 
+  @Test
+  void truncatesCreatedAtAndExecutedAtToMicroseconds() {
+    var clock = Clock.fixed(Instant.parse("2026-11-27T10:15:30.123456789Z"), ZoneOffset.UTC);
+    var useCase = new ExecuteTransaction(repository, provider, clock);
+    provider.respondWith(
+        new ProviderOutcome.Approved(
+            "provider-tx-1",
+            new BigDecimal("2500.00"),
+            Instant.parse("2026-11-27T10:15:31.654321999Z")));
+
+    var result =
+        useCase.execute("account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", null);
+
+    var createdAt = Instant.parse("2026-11-27T10:15:30.123456Z");
+    var executedAt = Instant.parse("2026-11-27T10:15:31.654321Z");
+    assertThat(provider.requests().getFirst().createdAt()).isEqualTo(createdAt);
+    assertThat(result.createdAt()).isEqualTo(createdAt);
+    assertThat(result.executedAt()).isEqualTo(executedAt);
+    assertThat(repository.rows()).containsExactly(result);
+  }
+
   private static Logger useCaseLogger() {
     return (Logger) LoggerFactory.getLogger(ExecuteTransaction.class);
   }

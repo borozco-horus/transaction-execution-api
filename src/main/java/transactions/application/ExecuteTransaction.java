@@ -2,6 +2,8 @@ package transactions.application;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -35,12 +37,14 @@ public class ExecuteTransaction {
       String description) {
     var order = new TransactionOrder(type, amount, currency);
     var pending =
-        Transaction.pending(UUID.randomUUID(), accountId, order, description, clock.instant());
+        Transaction.pending(
+            UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
     repository.insert(pending);
     var completed =
         switch (provider.execute(pending)) {
           case ProviderOutcome.Approved approved ->
-              pending.executed(approved.transactionId(), approved.balance(), approved.executedAt());
+              pending.executed(
+                  approved.transactionId(), approved.balance(), toMicros(approved.executedAt()));
           case ProviderOutcome.Rejected rejected ->
               pending.rejected(rejected.code(), rejected.message());
           case ProviderOutcome.Unknown unknown -> pending.unknown();
@@ -89,5 +93,10 @@ public class ExecuteTransaction {
         completed.providerTransactionId(),
         persisted.map(Transaction::status).orElse(null));
     return persisted.orElse(pending);
+  }
+
+  // Spec A7: truncated, never rounded, so the response matches what PostgreSQL stores.
+  private static Instant toMicros(Instant instant) {
+    return instant.truncatedTo(ChronoUnit.MICROS);
   }
 }
