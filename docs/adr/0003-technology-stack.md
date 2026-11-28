@@ -1,0 +1,93 @@
+# ADR 0003: Technology stack and versions
+
+Status: Accepted (2026-11-26)
+
+## Context
+Policy: latest stable GA version that is compatible; Java is the latest LTS. No SNAPSHOT, milestone, RC, beta or preview. Versions managed by Spring Boot are kept unless an exception is documented here.
+Sources consulted on 2026-11-26 (Maven Central metadata read at 2026-11-27T01:31Z). "Documented" means an official source states the compatibility. "Tested" means it ran in this repository.
+
+## Decision
+
+| Component | Version | Managed by Boot | Source |
+|---|---|---|---|
+| Java (LTS) | 25 | n/a | openjdk.org/projects/jdk/25 ("JDK 25 will be a long-term support (LTS) release", GA 2025-09-16) |
+| Spring Boot | 4.2.0 | n/a | Maven Central (release 4.2.0, 2026-11-19); spring.io/projects/spring-boot; GitHub release v4.2.0 "Latest" |
+| Maven | 3.10.2 | n/a | maven.apache.org/download.cgi ("latest release ... recommended for all users") |
+| Maven Wrapper | 3.3.4, type `only-script` | no | Maven Central; maven.apache.org/tools/wrapper |
+| PostgreSQL server | 18.7 (image `postgres:18.7`) | n/a | postgresql.org (18.7 released 2026-11-12, supported until 2030-11-14); image tag pulled and run in group 1 |
+| PostgreSQL JDBC driver | 42.7.14 | yes | Boot 4.2.0 BOM; Maven Central |
+| Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`) | 12.11.0 | yes | Boot 4.2.0 BOM; Boot how-to "use `org.flywaydb:flyway-database-postgresql` with PostgreSQL" |
+| Testcontainers (`testcontainers-postgresql`) | 2.0.5 | yes | Boot 4.2.0 BOM; Maven Central; GitHub release 2.0.5 "Latest" |
+| JUnit Jupiter | 6.1.3 | yes | Boot 4.2.0 BOM |
+| ArchUnit (`archunit-junit6`) | 1.5.1 | no | Maven Central; GitHub release 1.5.1; user guide (`archunit-junit6` for JUnit 6) |
+| WireMock | 3.13.2 | no | Maven Central (4.0.0 is beta only); wiremock.org download page |
+| Spotless Maven plugin | 3.12.0 | no | Maven Central; plugin-maven CHANGES (2026-11-21) |
+| google-java-format (via Spotless) | 2.0.0 | no | GitHub release v2.0.0; Spotless 3.11.0 default |
+| Compiler / Surefire / Failsafe plugins | 3.16.0 / 3.6.1 / 3.6.1 | yes | Boot 4.2.0 BOM |
+
+No exceptions to Boot-managed versions.
+
+PostgreSQL 18.7 instead of the latest GA 19.0: an exception to the latest-GA policy, approved by the owner on 2026-11-26. Reason: Flyway 12.11.0 (Boot-managed) warned on 19.0 that "The latest verified version of PostgreSQL is 18". 19.0 passed the same tests; the change is not due to a test failure. Revisit when the Boot-managed Flyway is verified with PostgreSQL 19.
+
+PostgreSQL JDBC 42.7.15 (2026-11-23, security release) was evaluated against the official changelog (jdbc.postgresql.org/changelogs/2026-11-23-42.7.15-release/) and not adopted, because none of its fixes is needed by this service:
+- JDBC `{...}` escapes, `preferQueryMode=simple`, `setBinaryStream`, `CopyManager`, fastpath, XML, GSS, `sslNegotiation=direct`, `pg_service.conf` and `BaseDataSource.setUrl()` fixes cover features this service does not use.
+- The `BigDecimal` binary-format fix (CVE-2026-134847: scale or weight beyond 16 bits was truncated) is not reachable: amounts are rejected before persistence unless scale <= 2 and they fit `NUMERIC(19,2)` (spec A1, A2), and provider balances are validated the same way (spec D6).
+- The `ssl` value, `server_version` parsing and SASL fixes concern a malicious server or network attacker under `sslmode=prefer`. They are relevant if the database connection crosses an untrusted network, which is out of scope here.
+Revisit when Boot manages 42.7.15 or later, or if the connection crosses an untrusted network.
+
+Timing: Flyway, WireMock and JPA are added only in the phase that uses them. The skeleton phase uses Boot, the JDBC driver, Testcontainers, ArchUnit and Spotless.
+
+## Compatibility
+
+| Pair | Documented | Tested |
+|---|---|---|
+| Boot 4.2.0 + Java 25 | Yes: "requires at least Java 17 and is compatible with versions up to and including Java 27" | Yes (group 1: build and context start on JDK 25.0.5.1) |
+| Boot 4.2.0 + Maven 3.10.2 | Yes: Maven "3.6.3 or later" | Yes (group 1, through the wrapper) |
+| Spotless 3.12.0 + Maven/Java | Yes: Maven >= 3.1.0, JRE 17+; `spotless:check` bound to `verify` | No |
+| google-java-format 2.0.0 + Java 25 syntax | Partly: Java 25 support since 1.34.0; 2.0.0 replaces the layout engine | No |
+| ArchUnit 1.5.1 + Java 25 / JUnit 6 | Yes: class file 69 supported since 1.4.1; `archunit-junit6` | No |
+| Testcontainers 2.0.5 + local Docker 29.9.2 | Not found. 2.0.2 sets default Docker API 1.44 | Yes (group 1: connected, server API 1.56) |
+| Flyway 12.11.0 + PostgreSQL 18.7 | Flyway's own log names 18 as "the latest verified version" (no documentation page found; driver reference page 404) | Yes (group 1: migration applied and validated, no version warning) |
+| Flyway 12.11.0 + PostgreSQL 19.0 | Not found; Flyway logs that 19.0 is newer than verified | Yes, with that warning (group 1); not used |
+| pgJDBC 42.7.14 + PostgreSQL 18.7 | Not found ("supports eleven server versions", no list) | Yes (group 1: `SHOW server_version` = 18.7) |
+| WireMock 3.13.2 + Boot 4.2 / Jetty 12.1 | Not found | No (provider phase) |
+| Spring Initializr + Boot 4.2.0 + Java 25 | Yes: start.spring.io metadata lists bootVersion 4.2.0 and javaVersion 25 | Yes (group 1: project generated with them) |
+
+## Local environment (checked 2026-11-26)
+- JDK: OpenJDK 25.0.5.1 (`java` and `javac` in `/usr/lib/jvm/java-25-openjdk-amd64`), installed by the owner on 2026-11-26.
+- Docker 29.9.2, Docker Compose v5.6.1.
+- No system Maven; the wrapper provides it.
+
+## Group 1 results (2026-11-26)
+- `pom.xml`, `mvnw`, `mvnw.cmd`, `.gitattributes` and `.mvn/wrapper/maven-wrapper.properties` generated by start.spring.io (Boot 4.2.0, Java 25, dependencies `jdbc`, `postgresql`, `testcontainers`). Wrapper 3.3.4, `only-script`, Maven 3.10.2, as generated.
+- Initializr's `testcontainers-junit-jupiter` dependency was removed: the build compiles and the tests pass without it, and it is not pulled transitively.
+- First run on PostgreSQL 19.0: `PostgresConnectionIT` passed, and a temporary Flyway probe applied and validated one migration (state SUCCESS) but logged "Using PostgreSQL 19.0 which is newer than the version Flyway has been verified with. The latest verified version of PostgreSQL is 18." The owner then approved PostgreSQL 18.7.
+- On PostgreSQL 18.7: `PostgresConnectionIT` connects to `postgres:18.7` through Testcontainers 2.0.5 on Docker 29.9.2. The compose service reaches `healthy` and reports `18.7 (Debian 18.7-1.pgdg13+5)`. The temporary Flyway probe (`spring-boot-starter-flyway` + `flyway-database-postgresql`, one migration with `NUMERIC(19, 2)` and `TIMESTAMPTZ`) applied and validated with no version warning, then was removed.
+- With Flyway on the classpath, Maven logged `Could not transfer metadata /.meta/prefixes.txt` with HTTP 401 for two repositories declared in `flyway-parent-12.11.0.pom`: `flyway-community-db-support` (maven.pkg.github.com) and `MavenFeed` (red-gate.pkgs.visualstudio.com). The build succeeded. Re-check in the persistence phase.
+- `ddl-auto=validate` and `open-in-view=false` are not set yet: JPA is not part of the skeleton. They are set when JPA is added.
+
+## Maven distribution checksum
+`distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` (documented property). Apache publishes SHA-512 and a PGP signature, not SHA-256 (Central has `.sha512` and `.asc`, `.sha256` returns 404). Procedure: download `apache-maven-3.10.2-bin.zip`, verify it against the official `.sha512` from downloads.apache.org and Maven Central, then compute its SHA-256. The SHA-256 is derived locally, not published.
+Done in group 1: both SHA-512 values matched; the PGP signature is good for key `88BE34F94BDB2B5357044E2E3A387D43964143E3`, listed in `downloads.apache.org/maven/KEYS` (not certified in a local web of trust). SHA-256 `7d69999d218e025cf1c14691ba748a09706e47999bd505009403cef9d757c2df`. A wrong value makes `mvnw` exit 1 ("Failed to validate Maven distribution SHA-256"); the correct value exits 0.
+
+## Risks
+- Spring Boot 4.2.0 is one week old: the first release of its line.
+- No official documentation states Flyway, pgJDBC or Testcontainers support for PostgreSQL 18 or Docker 29. Support rests on the group 1 tests and on Flyway's own log message.
+- google-java-format 2.0.0 is a new major version with a new layout engine. There is no existing code to reformat.
+- palantir-java-format 2.103.0 is on Maven Central, but its GitHub releases page shows 2.102.0 as latest. That is one reason it was not chosen.
+- The WireMock Spring Boot integration has no documented Boot 4 support. WireMock is used without it unless that is verified.
+
+## Alternatives
+- Spring Boot 4.1.3 (stable patch line): more mature; fallback only if 4.2.0 fails and the owner approves after seeing the evidence.
+- PostgreSQL 19.0 (latest GA): passed the group 1 tests, but Flyway 12.11.0 reports it as newer than verified. Not used for now.
+- Flyway 13.13.0: newest, but overrides Boot without a present reason.
+- Maven 4.0.0-rc-7: excluded (RC; "NOT safe for production use").
+- WireMock 4.0.0-beta.44: excluded (beta).
+- Java 21 (previous LTS): rejected by policy.
+- palantir-java-format 2.103.0: GitHub release missing (see Risks).
+
+## Consequences
+- Boot-managed versions stay unchanged.
+- Group 1 tested the JDK 25 build, the Initializr output, the Docker 29 + Testcontainers + PostgreSQL connection, and a temporary Flyway migration (see Group 1 results).
+- If Boot 4.2.0 fails, work stops and the evidence goes to the owner before any fallback.
+- CI uses its own JDK 25 (group 4).

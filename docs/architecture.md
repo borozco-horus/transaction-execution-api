@@ -2,7 +2,9 @@
 
 Single deployable Spring Boot service on Java 25 with one PostgreSQL database. No CQRS, Kafka, Kubernetes or microservices.
 
-## Layers (packages under the base package, name PENDING)
+## Layers
+
+Base package and groupId are `transactions`; no reverse-domain prefix because the project has no domain to derive one from.
 
 | Layer | Contains | May depend on |
 |---|---|---|
@@ -29,4 +31,11 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 `GET /transactions` goes through `application` to a paged repository query (offset, `limit + 1` rows, no count), ordered by `created_at desc, id desc` and backed by the indexes in spec D11.
 
 ## Verification
-Architecture rules are enforced by review until automated tests exist (ADR 0003, pending). When they are added, the Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule.
+`src/test/java/transactions/ArchitectureTest.java` (ArchUnit, production classes only) enforces the layer dependencies above, no `@Transactional` in `application`, JPA entities only in `infrastructure.persistence` and never used by `api`, and no `double`/`float`/`Double`/`Float` fields. `productionClassesResideInKnownLayers` requires every production class other than the main class to be in `domain`, `application`, `infrastructure` or `api`, so a misspelled package (in code or in a rule) fails as soon as a class exists. The Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule. "Ports only for provider and repository" is enforced by review only.
+
+### Empty-rule exceptions
+Each rule may match nothing only while the production code gives it nothing to check (for example, no class in `domain` yet). The test computes this on every run, so the exception ends by itself with the first class, method, field or `@Entity` the rule applies to; nothing has to be removed by hand.
+
+The two entity rules were tested only with a temporary stand-in `jakarta.persistence.Entity` annotation. Test them again with a violation when JPA is added.
+
+`scripts/verify.sh` allows zero unit tests only while the `@SpringBootApplication` class is the only production class; that exception also ends by itself with the first other production class.
