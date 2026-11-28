@@ -57,4 +57,87 @@ class ExecuteTransactionTest {
     assertThat(sent.createdAt()).isEqualTo(NOW);
     assertThat(provider.rowsStoredAtCallTime()).containsExactly(sent);
   }
+
+  @Test
+  void approvedOutcomeIsStoredAsExecutedWithTheProviderValues() {
+    var executedAt = Instant.parse("2026-11-27T10:15:31.654321Z");
+    provider.respondWith(
+        new ProviderOutcome.Approved("provider-tx-1", new BigDecimal("2500.00"), executedAt));
+
+    Transaction result = executeCredit();
+
+    assertThat(result.status()).isEqualTo(TransactionStatus.EXECUTED);
+    assertThat(result.providerTransactionId()).isEqualTo("provider-tx-1");
+    assertThat(result.balanceAfter()).isEqualTo(new BigDecimal("2500.00"));
+    assertThat(result.executedAt()).isEqualTo(executedAt);
+    assertThat(result.rejectionCode()).isNull();
+    assertThat(result.rejectionMessage()).isNull();
+    assertThat(repository.rows()).containsExactly(result);
+  }
+
+  @Test
+  void rejectedOutcomeIsStoredAsRejectedWithCodeAndMessage() {
+    provider.respondWith(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", "Not enough funds"));
+
+    Transaction result = executeCredit();
+
+    assertThat(result.status()).isEqualTo(TransactionStatus.REJECTED);
+    assertThat(result.rejectionCode()).isEqualTo("INSUFFICIENT_FUNDS");
+    assertThat(result.rejectionMessage()).isEqualTo("Not enough funds");
+    assertNoProviderValues(result);
+    assertThat(repository.rows()).containsExactly(result);
+  }
+
+  @Test
+  void unknownOutcomeIsStoredAsUnknown() {
+    provider.respondWith(new ProviderOutcome.Unknown());
+
+    Transaction result = executeCredit();
+
+    assertThat(result.status()).isEqualTo(TransactionStatus.UNKNOWN);
+    assertNoProviderValues(result);
+    assertNoRejection(result);
+    assertThat(repository.rows()).containsExactly(result);
+  }
+
+  @Test
+  void notReachedOutcomeIsStoredAsFailed() {
+    provider.respondWith(new ProviderOutcome.NotReached());
+
+    Transaction result = executeCredit();
+
+    assertThat(result.status()).isEqualTo(TransactionStatus.FAILED);
+    assertNoProviderValues(result);
+    assertNoRejection(result);
+    assertThat(repository.rows()).containsExactly(result);
+  }
+
+  @Test
+  void resultKeepsTheIdAndOrderOfThePendingTransaction() {
+    provider.respondWith(new ProviderOutcome.Unknown());
+
+    Transaction result = executeCredit();
+
+    Transaction sent = provider.requests().getFirst();
+    assertThat(result.id()).isEqualTo(sent.id());
+    assertThat(result.accountId()).isEqualTo(sent.accountId());
+    assertThat(result.amount()).isEqualTo(sent.amount());
+    assertThat(result.createdAt()).isEqualTo(sent.createdAt());
+  }
+
+  private Transaction executeCredit() {
+    return executeTransaction.execute(
+        "account-1", TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN", null);
+  }
+
+  private static void assertNoProviderValues(Transaction result) {
+    assertThat(result.providerTransactionId()).isNull();
+    assertThat(result.balanceAfter()).isNull();
+    assertThat(result.executedAt()).isNull();
+  }
+
+  private static void assertNoRejection(Transaction result) {
+    assertThat(result.rejectionCode()).isNull();
+    assertThat(result.rejectionMessage()).isNull();
+  }
 }

@@ -9,15 +9,21 @@ class RecordingTransactionProvider implements TransactionProvider {
   private final InMemoryTransactionRepository repository;
   private final List<Transaction> requests = new ArrayList<>();
   private List<Transaction> rowsStoredAtCallTime = List.of();
+  private ProviderOutcome outcome = new ProviderOutcome.Unknown();
 
   RecordingTransactionProvider(InMemoryTransactionRepository repository) {
     this.repository = repository;
   }
 
   @Override
-  public void execute(Transaction pending) {
+  public ProviderOutcome execute(Transaction pending) {
     requests.add(pending);
     rowsStoredAtCallTime = repository.rows();
+    return outcome;
+  }
+
+  void respondWith(ProviderOutcome outcome) {
+    this.outcome = outcome;
   }
 
   List<Transaction> requests() {
