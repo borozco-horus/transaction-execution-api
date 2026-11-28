@@ -1,7 +1,9 @@
 package transactions.application;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import transactions.domain.Transaction;
@@ -9,7 +11,10 @@ import transactions.domain.TransactionStatus;
 
 class InMemoryTransactionRepository implements TransactionRepository {
 
+  private record StoredKey(UUID id, byte[] requestHash) {}
+
   private final List<Transaction> rows = new ArrayList<>();
+  private final Map<String, StoredKey> keys = new HashMap<>();
   private boolean updatesMatchNoRow;
   private RuntimeException readFailure;
   private RuntimeException updateFailure;
@@ -21,12 +26,21 @@ class InMemoryTransactionRepository implements TransactionRepository {
 
   @Override
   public boolean insertIfKeyAbsent(Transaction pending, String idempotencyKey, byte[] requestHash) {
-    throw new UnsupportedOperationException();
+    if (keys.containsKey(idempotencyKey)) {
+      return false;
+    }
+    rows.add(pending);
+    keys.put(idempotencyKey, new StoredKey(pending.id(), requestHash));
+    return true;
   }
 
   @Override
   public Optional<KeyedTransaction> findByIdempotencyKey(String idempotencyKey) {
-    throw new UnsupportedOperationException();
+    var stored = keys.get(idempotencyKey);
+    if (stored == null) {
+      return Optional.empty();
+    }
+    return findById(stored.id()).map(row -> new KeyedTransaction(row, stored.requestHash()));
   }
 
   @Override

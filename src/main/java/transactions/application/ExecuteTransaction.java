@@ -34,12 +34,18 @@ public class ExecuteTransaction {
       TransactionType type,
       BigDecimal amount,
       String currency,
-      String description) {
+      String description,
+      String idempotencyKey) {
     var order = new TransactionOrder(type, amount, currency);
     var pending =
         Transaction.pending(
             UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
-    repository.insert(pending);
+    if (idempotencyKey == null) {
+      repository.insert(pending);
+    } else if (!repository.insertIfKeyAbsent(
+        pending, idempotencyKey, RequestHash.of(accountId, order, description))) {
+      return repository.findByIdempotencyKey(idempotencyKey).orElseThrow().transaction();
+    }
     var completed =
         switch (callProvider(pending)) {
           case ProviderOutcome.Approved approved ->

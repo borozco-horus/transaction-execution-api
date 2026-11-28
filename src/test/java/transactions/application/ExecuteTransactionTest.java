@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import transactions.domain.Transaction;
+import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 import transactions.domain.TransactionViolationException;
@@ -56,7 +58,8 @@ class ExecuteTransactionTest {
   })
   void invalidOrderStoresNothingAndDoesNotCallTheProvider(
       TransactionType type, BigDecimal amount, String currency) {
-    assertThatThrownBy(() -> executeTransaction.execute("account-1", type, amount, currency, null))
+    assertThatThrownBy(
+            () -> executeTransaction.execute("account-1", type, amount, currency, null, null))
         .isInstanceOf(TransactionViolationException.class);
 
     assertThat(provider.requests()).isEmpty();
@@ -66,7 +69,7 @@ class ExecuteTransactionTest {
   @Test
   void storesPendingTransactionBeforeCallingTheProviderOnce() {
     executeTransaction.execute(
-        "account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", "salary");
+        "account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", "salary", null);
 
     assertThat(provider.requests()).hasSize(1);
     Transaction sent = provider.requests().getFirst();
@@ -283,7 +286,8 @@ class ExecuteTransactionTest {
             Instant.parse("2026-11-27T10:15:31.654321999Z")));
 
     var result =
-        useCase.execute("account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", null);
+        useCase.execute(
+            "account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", null, null);
 
     var createdAt = Instant.parse("2026-11-27T10:15:30.123456Z");
     var executedAt = Instant.parse("2026-11-27T10:15:31.654321Z");
@@ -293,13 +297,94 @@ class ExecuteTransactionTest {
     assertThat(repository.rows()).containsExactly(result);
   }
 
+  @Test
+  void aKeyedFirstCallStoresOneRowWithTheKeyAndTheRequestHashAndCallsTheProviderOnce() {
+    var result = executeKeyed("key-1", "1500", "salary");
+
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).containsExactly(result);
+    var stored = repository.findByIdempotencyKey("key-1").orElseThrow();
+    assertThat(stored.transaction()).isEqualTo(result);
+    var order = new TransactionOrder(TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN");
+    assertThat(stored.requestHash()).isEqualTo(RequestHash.of("account-1", order, "salary"));
+  }
+
+  @Test
+  void aRepeatWithTheSameKeyAndContentReturnsTheStoredTransactionWithoutCallingTheProvider() {
+    provider.respondWith(
+        new ProviderOutcome.Approved("provider-tx-1", new BigDecimal("2500.00"), NOW));
+    var first = executeKeyed("key-1", "1500.00", "salary");
+
+    var repeat = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(first.status()).isEqualTo(TransactionStatus.EXECUTED);
+    assertThat(repeat).isEqualTo(first);
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).containsExactly(first);
+  }
+
+  @Test
+  void numericallyEqualAmountsAreTheSameContent() {
+    var first = executeKeyed("key-1", "1500", "salary");
+
+    var repeat = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(repeat.id()).isEqualTo(first.id());
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).hasSize(1);
+  }
+
+  @Test
+  void aRepeatWhileTheOriginalIsPendingReturnsThePendingTransaction() {
+    var repeats = new ArrayList<Transaction>();
+    provider.duringCall(sent -> repeats.add(executeKeyed("key-1", "1500.00", "salary")));
+
+    var first = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(repeats).hasSize(1);
+    assertThat(repeats.getFirst().status()).isEqualTo(TransactionStatus.PENDING);
+    assertThat(repeats.getFirst().id()).isEqualTo(first.id());
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).hasSize(1);
+  }
+
+  @Test
+  void aRepeatAfterAFailedOriginalReturnsFailedWithoutCallingTheProvider() {
+    provider.respondWith(new ProviderOutcome.NotReached());
+    var first = executeKeyed("key-1", "1500.00", "salary");
+
+    var repeat = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(first.status()).isEqualTo(TransactionStatus.FAILED);
+    assertThat(repeat).isEqualTo(first);
+    assertThat(provider.requests()).hasSize(1);
+  }
+
+  @Test
+  void anInvalidOrderWithAKeyStoresNothingAndLeavesTheKeyFree() {
+    assertThatThrownBy(() -> executeKeyed("key-1", "1.00", "salary"))
+        .isInstanceOf(TransactionViolationException.class);
+    assertThat(repository.findByIdempotencyKey("key-1")).isEmpty();
+    assertThat(repository.rows()).isEmpty();
+
+    var result = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).containsExactly(result);
+  }
+
+  private Transaction executeKeyed(String key, String amount, String description) {
+    return executeTransaction.execute(
+        "account-1", TransactionType.CREDIT, new BigDecimal(amount), "MXN", description, key);
+  }
+
   private static Logger useCaseLogger() {
     return (Logger) LoggerFactory.getLogger(ExecuteTransaction.class);
   }
 
   private Transaction executeCredit() {
     return executeTransaction.execute(
-        "account-1", TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN", null);
+        "account-1", TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN", null, null);
   }
 
   private static void assertNoProviderValues(Transaction result) {

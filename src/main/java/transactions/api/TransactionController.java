@@ -33,7 +33,8 @@ class TransactionController {
             request.transactionType(),
             request.amount(),
             request.currency(),
-            request.description());
+            request.description(),
+            null);
     var status = statusFor(transaction.status());
     if (transaction.status() == TransactionStatus.FAILED) {
       return ResponseEntity.status(status).body(providerNotReached(transaction, status));
