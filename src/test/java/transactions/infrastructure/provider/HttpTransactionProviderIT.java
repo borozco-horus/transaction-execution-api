@@ -481,7 +481,11 @@ class HttpTransactionProviderIT {
             .willReturn(
                 aResponse()
                     .withStatus(httpStatus)
-                    .withHeader("Location", wireMock.baseUrl() + target)));
+                    .withHeader("Location", wireMock.baseUrl() + target)
+                    // A valid APPROVED body: only the status code may make this UNKNOWN.
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))));
 
     var outcome = provider.execute(pending());
 

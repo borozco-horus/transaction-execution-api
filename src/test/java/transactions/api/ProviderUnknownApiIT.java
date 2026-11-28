@@ -108,7 +108,10 @@ class ProviderUnknownApiIT {
             .willReturn(
                 aResponse()
                     .withStatus(httpStatus)
-                    .withHeader("Location", PROVIDER.baseUrl() + REDIRECT_TARGET)));
+                    .withHeader("Location", PROVIDER.baseUrl() + REDIRECT_TARGET)
+                    // A valid APPROVED body: only the status code may make this UNKNOWN.
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(APPROVED)));
 
     var response = postTransaction();
 
