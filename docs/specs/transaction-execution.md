@@ -34,13 +34,13 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - A3 DECISION: `accountId` is required, non-blank, at most 64 characters. `description` is optional, at most 255 characters. An absent `description` and `null` are equivalent. An empty string `""` is kept as is and is distinct from `null`, including for the idempotency hash.
 - A4 ASSUMPTION: The provider mock is the only provider. Its URL and timeouts are configuration.
 - A5 DECISION: `amount` is sent to the provider as a JSON number with scale 2.
-- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable. Properties: `transactions.provider.base-url` (required, absolute `http` or `https` URL; set from `PROVIDER_BASE_URL`), `transactions.provider.connect-timeout` (default `2s`) and `transactions.provider.response-timeout` (default `5s`), both positive. The application does not start if any of them is invalid.
+- A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable. Properties: `transactions.provider.base-url` (required, absolute `http` or `https` URL that must have a host; set from `PROVIDER_BASE_URL`), `transactions.provider.connect-timeout` (default `2s`) and `transactions.provider.response-timeout` (default `5s`), both positive. The application does not start if any of them is invalid.
 - A7 DECISION: `createdAt` and `executedAt` are truncated (not rounded) to microseconds.
 - A8 DECISION: Unknown JSON fields in the request are rejected (400). Unknown fields in provider responses are ignored.
 
 ## 4. Decisions (Accepted)
 - D1 Statuses: `PENDING`, `EXECUTED`, `REJECTED`, `UNKNOWN`, `FAILED`. Flow and mapping in ADR 0001.
-- D2 POST response codes: `201` for EXECUTED and REJECTED. `202` for UNKNOWN and PENDING. `503` for FAILED as ProblemDetail with `code` `PROVIDER_NOT_REACHED` and property `transactionId`. Database unavailable before the PENDING insert: `503` with `code` `SERVICE_UNAVAILABLE` and no id.
+- D2 POST response codes: `201` for EXECUTED and REJECTED. `202` for UNKNOWN and PENDING. `503` for FAILED as ProblemDetail with `code` `PROVIDER_NOT_REACHED` and property `transactionId`. Database unavailable before the PENDING insert: `503` with `code` `SERVICE_UNAVAILABLE` and no id. Only a `DataAccessResourceFailureException` counts as unavailable; any other unexpected error is `500` with `code` `INTERNAL_ERROR`, without stack trace or internal messages.
 - D3 Errors as RFC 9457 ProblemDetail with a stable `code`:
   - `422` only for R5 to R7: `AMOUNT_TOO_LOW`, `DEBIT_LIMIT_EXCEEDED`, `UNSUPPORTED_CURRENCY`. Currency is compared exactly, so `mxn` is 422.
   - The domain checks scale (A1), then technical range (A2, on the absolute value), then R5 (minimum), then R6 (DEBIT maximum), then R7 (currency) and returns the first violation, so `0.001` `USD` is `INVALID_AMOUNT_SCALE`, `-1E+30` is `AMOUNT_OUT_OF_RANGE` and `0.50` `USD` is `AMOUNT_TOO_LOW`. `MXN ` with a trailing space is not trimmed and is `UNSUPPORTED_CURRENCY`.
@@ -102,9 +102,12 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 39. A `\u0000` in `accountId`, `currency`, `type` or `description` returns 400, and the provider is not called.
 40. A provider 3xx (302, 307) gives UNKNOWN and 202; the redirect target receives no request.
 41. An `amount` that cannot be parsed as a decimal number, such as `1E+2147483648` (exponent beyond the `int` range), returns 400, and the provider is not called.
+42. An `amount` sent as a JSON string, such as `"1500.00"`, returns 400, and the provider is not called. No string-to-number coercion is applied.
+43. An `amount` sent as the JSON number `1e3` or `1500.0` is accepted and stored as 1000.00 and 1500.00.
+44. Only a `DataAccessResourceFailureException` returns 503 `SERVICE_UNAVAILABLE`. Any other unexpected error returns 500 ProblemDetail with `code` `INTERNAL_ERROR`, and the body contains no stack trace, exception class or exception message.
 
 ## 6. Edge cases
-- `amount` sent as a string, as `1e3`, or as `1500.0`.
+- `amount` sent as a string (AC 42), as `1e3`, or as `1500.0` (AC 43).
 - Empty-string `description` is stored as `""` (A3).
 - Many rows with an identical `createdAt` keep a stable order through `id`.
 - Concurrent POSTs with the same `Idempotency-Key` (AC 23).
