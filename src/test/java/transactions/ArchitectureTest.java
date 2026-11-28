@@ -26,6 +26,8 @@ class ArchitectureTest {
   private static final String API = "transactions.api..";
   private static final String PERSISTENCE = "transactions.infrastructure.persistence..";
   private static final String MAIN_CLASS = TransactionExecutionApiApplication.class.getName();
+  // Package-private in another package, so the class literal is not accessible.
+  private static final String EXCEPTION_HANDLER = "transactions.api.ApiExceptionHandler";
   private static final String SPRING_TRANSACTIONAL =
       "org.springframework.transaction.annotation.Transactional";
   private static final String JAKARTA_TRANSACTIONAL = "jakarta.transaction.Transactional";
@@ -150,6 +152,19 @@ class ArchitectureTest {
             .dependOnClassesThat()
             .resideInAnyPackage("java.sql..", "org.springframework.jdbc.."),
         classes.that(resideOutsideOfPackages(PERSISTENCE)).isEmpty(),
+        classes);
+  }
+
+  @ArchTest
+  static void onlyTheExceptionHandlerDependsOnTheServletContainer(JavaClasses classes) {
+    check(
+        noClasses()
+            .that()
+            .doNotHaveFullyQualifiedName(EXCEPTION_HANDLER)
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("org.apache.catalina..", "org.apache.tomcat.."),
+        classes.stream().allMatch(javaClass -> javaClass.getName().equals(EXCEPTION_HANDLER)),
         classes);
   }
 
