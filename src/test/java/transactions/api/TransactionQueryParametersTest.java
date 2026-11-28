@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.LinkedMultiValueMap;
@@ -41,6 +42,55 @@ class TransactionQueryParametersTest {
     var parameters = new TransactionQueryParameters(parameters("type", type.name()));
 
     assertThat(parameters.filter().type()).isEqualTo(type);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "0",
+        "-1",
+        "abc",
+        "2147483648",
+        "99999999999999999999",
+        "",
+        "+1",
+        " 1",
+        "1 ",
+        "1.0",
+        "1e1",
+        "\u0661",
+        "0x1"
+      })
+  void rejectsAPageThatIsNotADigitStringFromOneToIntMax(String value) {
+    assertInvalid("page", value);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "101", "-1", "", "+1", "1.0", "\u0661", "99999999999999999999"})
+  void rejectsALimitThatIsNotADigitStringFromOneToOneHundred(String value) {
+    assertInvalid("limit", value);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1,1", "2147483647,2147483647", "01,1", "007,7"})
+  void acceptsAPage(String value, int expected) {
+    assertThat(new TransactionQueryParameters(parameters("page", value)).page())
+        .isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1,1", "100,100", "0100,100"})
+  void acceptsALimit(String value, int expected) {
+    assertThat(new TransactionQueryParameters(parameters("limit", value)).limit())
+        .isEqualTo(expected);
+  }
+
+  @Test
+  void anAbsentPageAndLimitUseTheDefaults() {
+    var parameters = new TransactionQueryParameters(new LinkedMultiValueMap<>());
+
+    assertThat(parameters.page()).isEqualTo(1);
+    assertThat(parameters.limit()).isEqualTo(20);
   }
 
   @Test

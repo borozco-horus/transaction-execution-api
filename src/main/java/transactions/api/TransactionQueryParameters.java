@@ -1,5 +1,6 @@
 package transactions.api;
 
+import java.math.BigInteger;
 import java.util.Arrays;
 import org.springframework.util.MultiValueMap;
 import transactions.application.TransactionFilter;
@@ -11,6 +12,7 @@ class TransactionQueryParameters {
   private static final String INVALID_QUERY_PARAMETER = "INVALID_QUERY_PARAMETER";
   private static final int DEFAULT_PAGE = 1;
   private static final int DEFAULT_LIMIT = 20;
+  private static final int MAX_LIMIT = 100;
 
   private final TransactionFilter filter;
   private final int page;
@@ -22,8 +24,8 @@ class TransactionQueryParameters {
             parameters.getFirst("accountId"),
             enumValue(parameters.getFirst("status"), TransactionStatus.class, "status"),
             enumValue(parameters.getFirst("type"), TransactionType.class, "type"));
-    this.page = intOrDefault(parameters.getFirst("page"), DEFAULT_PAGE);
-    this.limit = intOrDefault(parameters.getFirst("limit"), DEFAULT_LIMIT);
+    this.page = number(parameters.getFirst("page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
+    this.limit = number(parameters.getFirst("limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
   }
 
   // Spec D7: names match exactly, with no case folding or trimming.
@@ -37,8 +39,20 @@ class TransactionQueryParameters {
         .orElseThrow(() -> new InvalidRequestException(INVALID_QUERY_PARAMETER, field));
   }
 
-  private static int intOrDefault(String value, int fallback) {
-    return value == null ? fallback : Integer.parseInt(value);
+  // Spec D7: ASCII digits only, so no sign, space, exponent or non-ASCII digit; BigInteger avoids
+  // overflow on long digit strings.
+  private static int number(String value, int fallback, int max, String field) {
+    if (value == null) {
+      return fallback;
+    }
+    if (value.isEmpty() || !value.chars().allMatch(c -> c >= '0' && c <= '9')) {
+      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, field);
+    }
+    var number = new BigInteger(value);
+    if (number.signum() == 0 || number.compareTo(BigInteger.valueOf(max)) > 0) {
+      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, field);
+    }
+    return number.intValueExact();
   }
 
   TransactionFilter filter() {

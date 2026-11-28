@@ -270,6 +270,39 @@ class QueryTransactionsApiIT {
     assertThat(response.body()).doesNotContain(value);
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "page,0",
+    "page,-1",
+    "page,abc",
+    "page,2147483648",
+    "limit,0",
+    "limit,101",
+  })
+  void rejectsAnInvalidPageOrLimitWithoutEchoingIt(String name, String value) throws Exception {
+    var response = get("/transactions?" + name + "=" + value);
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("application/problem+json");
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo(name);
+    // Short values such as "0" are substrings of the status code, so check the free-text members.
+    assertThat(body.get("detail").stringValue()).doesNotContain(value);
+    assertThat(body.get("title").stringValue()).doesNotContain(value);
+    assertThat(body.propertyNames())
+        .containsExactlyInAnyOrder("detail", "status", "title", "code", "field");
+  }
+
+  @Test
+  void aPageWithLeadingZerosIsThatPage() throws Exception {
+    var response = get("/transactions?page=01");
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(json.readTree(response.body()).get("page").intValue()).isEqualTo(1);
+  }
+
   // Index 0 to 5 are created one hour apart, oldest first.
   private List<Transaction> insertMixedRows() {
     return List.of(
