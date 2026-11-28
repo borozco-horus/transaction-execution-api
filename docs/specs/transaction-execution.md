@@ -140,5 +140,5 @@ None.
 
 ## 10. Amendments
 2026-11-28: D2, D3, D6, D10, A6 and acceptance criteria 42 to 44 were amended during `feat/execute-transaction` and approved by the owner.
-2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, pending owner review.
+2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, approved 2026-11-28.
 2026-11-28: D8 and acceptance criterion 25 restrict `Idempotency-Key` to printable ASCII 0x21 to 0x7E, at the owner's request; ADR 0002 updated to match.
