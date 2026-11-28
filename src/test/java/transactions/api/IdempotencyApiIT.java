@@ -34,7 +34,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 
-// Spec AC 20, 21 and 24 over HTTP: a repeat with the same key and content is a replay.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class IdempotencyApiIT {
@@ -183,12 +182,13 @@ class IdempotencyApiIT {
   }
 
   @Test
-  void anEmptyDescriptionThenAnAbsentOneWithTheSameKeyReturns409() throws Exception {
+  void anEmptyDescriptionThenAnExplicitNullWithTheSameKeyReturns409() throws Exception {
     stubApproved();
-    postTransaction(KEY, credit("1500.00", "\"\""));
+    var first = postTransaction(KEY, credit("1500.00", "\"\""));
 
     var response = postTransaction(KEY, credit("1500.00", "null"));
 
+    assertThat(first.statusCode()).isEqualTo(201);
     assertThat(response.statusCode()).isEqualTo(409);
     assertThat(json.readTree(response.body()).get("code").stringValue())
         .isEqualTo("IDEMPOTENCY_KEY_REUSED");
