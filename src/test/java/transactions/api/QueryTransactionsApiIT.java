@@ -361,6 +361,18 @@ class QueryTransactionsApiIT {
   }
 
   @Test
+  void truncatesAnUnknownParameterNameByCodePointsNotUtf16Units() throws Exception {
+    var emoji = "\uD83D\uDCB8";
+    var encoded = "%F0%9F%92%B8";
+    var response = get("/transactions?" + encoded.repeat(70) + "=x");
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("UNKNOWN_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo(emoji.repeat(64));
+  }
+
+  @Test
   void truncatesALongUnknownParameterNameToSixtyFourCodePoints() throws Exception {
     var response = get("/transactions?" + "a".repeat(100) + "=x");
 
