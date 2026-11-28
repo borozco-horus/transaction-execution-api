@@ -51,4 +51,35 @@ class TransactionOrderTest {
             BusinessRuleException.class,
             e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.UNSUPPORTED_CURRENCY));
   }
+
+  @ParameterizedTest
+  @CsvSource({"10.001", "10.0010", "1500.999", "0.001"})
+  void rejectsAmountWithMoreThanTwoSignificantDecimals(BigDecimal amount) {
+    assertThatThrownBy(() -> new TransactionOrder(TransactionType.CREDIT, amount, "MXN"))
+        .isInstanceOfSatisfying(
+            BusinessRuleException.class,
+            e -> assertThat(e.violation()).isEqualTo(BusinessRuleViolation.INVALID_AMOUNT_SCALE));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"10.000, 10.00", "10.00, 10.00", "10.5, 10.50", "10, 10.00", "1E+3, 1000.00"})
+  void normalizesAmountToScaleTwo(BigDecimal amount, String expected) {
+    var order = new TransactionOrder(TransactionType.CREDIT, amount, "MXN");
+
+    assertThat(order.amount()).isEqualTo(new BigDecimal(expected)).hasScaleOf(2);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "DEBIT, 0.50, USD, AMOUNT_TOO_LOW",
+    "DEBIT, 10000.01, USD, DEBIT_LIMIT_EXCEEDED",
+    "DEBIT, 0.001, USD, INVALID_AMOUNT_SCALE",
+    "DEBIT, 10000.001, USD, INVALID_AMOUNT_SCALE"
+  })
+  void reportsTheFirstViolationInValidationOrder(
+      TransactionType type, BigDecimal amount, String currency, BusinessRuleViolation expected) {
+    assertThatThrownBy(() -> new TransactionOrder(type, amount, currency))
+        .isInstanceOfSatisfying(
+            BusinessRuleException.class, e -> assertThat(e.violation()).isEqualTo(expected));
+  }
 }

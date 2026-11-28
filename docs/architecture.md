@@ -8,7 +8,7 @@ Base package and groupId are `transactions`; no reverse-domain prefix because th
 
 | Layer | Contains | May depend on |
 |---|---|---|
-| `domain` | Transaction model, status, type, money rules (R5 to R7) | Java standard library only |
+| `domain` | Transaction model, status, type, amount scale and normalization (A1), money rules (R5 to R7) | Java standard library only |
 | `application` | Use cases (execute, query), ports `TransactionRepository` and `TransactionProvider` | `domain` |
 | `infrastructure` | `infrastructure.persistence` (JPA entities, repository adapter), `infrastructure.provider` (HTTP client adapter), configuration | `application`, `domain` |
 | `api` | REST controllers, request/response DTOs, error mapping to ProblemDetail | `application`, `domain` |
@@ -22,7 +22,7 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 
 ## Execute flow (ADR 0001, ADR 0002)
 1. `api` maps the request and validates the shape (400).
-2. `domain` applies business rules (422).
+2. `domain` rejects an amount with more than 2 decimals after stripping trailing zeros, normalizes it to scale 2 without rounding, then applies business rules (spec D3 order). `api` translates `INVALID_AMOUNT_SCALE` to 400 and the R5 to R7 violations to 422.
 3. `application` inserts the PENDING row, with idempotency key and request hash when present, in one atomic insert. On a key unique violation only, it reads the existing row and compares hashes; that request never calls the provider.
 4. The request that inserted the row calls `TransactionProvider` outside any database transaction. The adapter has no automatic retries and does not follow redirects.
 5. `application` stores the final status with an update conditional on the row still being PENDING. If no row matches, it re-reads the row and responds from the persisted status (spec D10).

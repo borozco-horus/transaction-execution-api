@@ -1,14 +1,22 @@
 package transactions.domain;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 public record TransactionOrder(TransactionType type, BigDecimal amount, String currency) {
 
+  private static final int SCALE = 2;
   private static final BigDecimal MINIMUM_EXCLUSIVE = BigDecimal.ONE;
   private static final BigDecimal DEBIT_MAXIMUM = new BigDecimal("10000.00");
   private static final String SUPPORTED_CURRENCY = "MXN";
 
   public TransactionOrder {
+    // Amounts are never rounded (spec A1): trailing zeros are dropped, any other extra decimal is
+    // rejected, so UNNECESSARY below cannot throw.
+    if (amount.stripTrailingZeros().scale() > SCALE) {
+      throw new BusinessRuleException(BusinessRuleViolation.INVALID_AMOUNT_SCALE);
+    }
+    amount = amount.setScale(SCALE, RoundingMode.UNNECESSARY);
     if (amount.compareTo(MINIMUM_EXCLUSIVE) <= 0) {
       throw new BusinessRuleException(BusinessRuleViolation.AMOUNT_TOO_LOW);
     }
