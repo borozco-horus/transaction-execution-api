@@ -393,7 +393,7 @@ Reading: ordered index scan on `transactions_created_idx` that produces and disc
 
 ## Summary
 
-- Queries 1 to 4 show the unfiltered and the `accountId`-filtered first-page queries using `transactions_created_idx` and `transactions_account_created_idx` respectively, with no sort node and 21 rows read, including the generic plan.
+- Queries 1, 2, 3a and 4 (first pages) show the unfiltered and the `accountId`-filtered queries using `transactions_created_idx` and `transactions_account_created_idx` respectively, with no sort node and 21 rows read, including the generic plan. Query 3b (a deep page of the hot account) still uses `transactions_account_created_idx`, but through a bitmap scan followed by a sort.
 - Only the two D11 indexes, the primary key and the idempotency-key unique index exist; none on `status` or `type`.
 - Deep pages are expensive: the hot account at offset 9,980 switched to a bitmap scan plus sort of all its rows, and the unfiltered query at offset 500,000 walked 500,021 index entries. Offset pagination is a known limit.
 - Not shown: behaviour under concurrency, cold cache, other data distributions, or any production-like hardware. One session on a shared laptop; timings are indicative only.
