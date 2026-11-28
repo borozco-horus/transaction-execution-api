@@ -343,6 +343,61 @@ class IdempotencyApiIT {
         .isEqualTo(KEY);
   }
 
+  // Spec AC 24: the provider answer is held for 3 s (below the 5 s response timeout) while the
+  // repeat is sent, as soon as the provider has received the first request.
+  @Test
+  void aRepeatWhileTheOriginalIsInTheProviderCallReturns202PendingOverHttp() throws Exception {
+    PROVIDER.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withFixedDelay(3000)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"transactionId": "provider-tx-1", "status": "APPROVED",
+                         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31.654321Z"}
+                        """)));
+    var firstRequest =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+            .header("Content-Type", "application/json")
+            .header("Idempotency-Key", KEY)
+            .POST(HttpRequest.BodyPublishers.ofString(credit("1500.00", "\"Payroll\"")))
+            .build();
+
+    var first = http.sendAsync(firstRequest, HttpResponse.BodyHandlers.ofString());
+    awaitProviderRequest();
+    var repeat = postTransaction(KEY, credit("1500.00", "\"Payroll\""));
+
+    assertThat(first).isNotDone();
+    assertThat(repeat.statusCode()).isEqualTo(202);
+    var repeatBody = json.readTree(repeat.body());
+    assertThat(repeatBody.get("status").stringValue()).isEqualTo("PENDING");
+    assertThat(repeatBody.get("providerTransactionId").isNull()).isTrue();
+    assertThat(repeatBody.get("balanceAfter").isNull()).isTrue();
+    assertThat(repeatBody.get("executedAt").isNull()).isTrue();
+
+    var original = first.get(10, TimeUnit.SECONDS);
+    assertThat(original.statusCode()).isEqualTo(201);
+    var originalBody = json.readTree(original.body());
+    assertThat(originalBody.get("status").stringValue()).isEqualTo("EXECUTED");
+    assertThat(originalBody.get("id").stringValue()).isEqualTo(repeatBody.get("id").stringValue());
+    assertOneProviderCallAndOneRow();
+    assertThat(jdbc.sql("SELECT status FROM transactions").query(String.class).single())
+        .isEqualTo("EXECUTED");
+  }
+
+  private void awaitProviderRequest() throws InterruptedException {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (PROVIDER.findAll(postRequestedFor(urlEqualTo(EXECUTE_PATH))).isEmpty()) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("the provider did not receive the first request");
+      }
+      Thread.sleep(10);
+    }
+  }
+
   private void assertInvalidKey(HttpResponse<String> response) {
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(response.headers().firstValue("Content-Type"))
