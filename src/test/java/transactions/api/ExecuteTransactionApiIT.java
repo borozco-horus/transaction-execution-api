@@ -15,6 +15,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -33,6 +34,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import transactions.TestcontainersConfiguration;
 import transactions.application.TransactionRepository;
 import transactions.domain.TransactionStatus;
@@ -43,6 +45,7 @@ import transactions.domain.TransactionType;
 class ExecuteTransactionApiIT {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
+  private static final String EMOJI = "\uD83D\uDCB8";
   private static final WireMockServer PROVIDER = new WireMockServer(options().dynamicPort());
 
   static {
@@ -459,6 +462,118 @@ class ExecuteTransactionApiIT {
     assertThat(body.get("code").stringValue()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
     PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
     assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tooLongFields")
+  void fieldLongerThanItsColumnReturns400ProblemAndStoresNothing(
+      String name, String field, String value) throws Exception {
+    var request = validRequest().put(field, value);
+
+    var response = postTransaction(json.writeValueAsString(request));
+
+    assertThat(response.statusCode()).isEqualTo(400);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("code").stringValue()).isEqualTo("FIELD_TOO_LONG");
+    assertThat(body.get("field").stringValue()).isEqualTo(field);
+    assertThat(response.body()).doesNotContain(value);
+    PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+    assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
+  }
+
+  static Stream<Arguments> tooLongFields() {
+    return Stream.of(
+        Arguments.of("accountId of 65", "accountId", "a".repeat(65)),
+        Arguments.of("accountId of 65 emoji", "accountId", EMOJI.repeat(65)),
+        Arguments.of("description of 256", "description", "d".repeat(256)),
+        Arguments.of("description of 256 emoji", "description", EMOJI.repeat(256)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("fieldsAtTheirColumnLimit")
+  void fieldAtItsColumnLimitIsStoredAndReturnedUnchanged(String name, String field, String value)
+      throws Exception {
+    stubApproved();
+
+    var response = postTransaction(json.writeValueAsString(validRequest().put(field, value)));
+
+    assertThat(response.statusCode()).isEqualTo(201);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get(field).stringValue()).isEqualTo(value);
+    var stored = repository.findById(UUID.fromString(body.get("id").stringValue())).orElseThrow();
+    assertThat(field.equals("accountId") ? stored.accountId() : stored.description())
+        .isEqualTo(value);
+  }
+
+  static Stream<Arguments> fieldsAtTheirColumnLimit() {
+    return Stream.of(
+        Arguments.of("accountId of 64", "accountId", "a".repeat(64)),
+        Arguments.of("accountId of 64 emoji", "accountId", EMOJI.repeat(64)),
+        Arguments.of("description of 255", "description", "d".repeat(255)),
+        Arguments.of("description of 255 emoji", "description", EMOJI.repeat(255)),
+        Arguments.of("empty description", "description", ""));
+  }
+
+  @Test
+  void absentDescriptionIsStoredAndReturnedAsNull() throws Exception {
+    stubApproved();
+    var request = validRequest();
+    request.remove("description");
+
+    assertStoredAndReturnedDescriptionIsNull(postTransaction(json.writeValueAsString(request)));
+  }
+
+  @Test
+  void nullDescriptionIsStoredAndReturnedAsNull() throws Exception {
+    stubApproved();
+    var request = validRequest().putNull("description");
+
+    assertStoredAndReturnedDescriptionIsNull(postTransaction(json.writeValueAsString(request)));
+  }
+
+  @Test
+  void requestLimitsMatchTheColumnsOfTheSchema() {
+    var limits =
+        jdbc.sql(
+                """
+                SELECT column_name, character_maximum_length
+                FROM information_schema.columns
+                WHERE table_name = 'transactions'
+                  AND column_name IN ('account_id', 'description')
+                """)
+            .query((rs, n) -> Map.entry(rs.getString(1), rs.getInt(2)))
+            .list();
+
+    assertThat(limits)
+        .containsExactlyInAnyOrder(
+            Map.entry("account_id", ExecuteTransactionRequest.MAX_ACCOUNT_ID_LENGTH),
+            Map.entry("description", ExecuteTransactionRequest.MAX_DESCRIPTION_LENGTH));
+  }
+
+  private void assertStoredAndReturnedDescriptionIsNull(HttpResponse<String> response) {
+    assertThat(response.statusCode()).isEqualTo(201);
+    JsonNode body = json.readTree(response.body());
+    assertThat(body.get("description").isNull()).isTrue();
+    var stored = repository.findById(UUID.fromString(body.get("id").stringValue())).orElseThrow();
+    assertThat(stored.description()).isNull();
+  }
+
+  private ObjectNode validRequest() {
+    return json.createObjectNode()
+        .put("accountId", "account-1")
+        .put("type", "CREDIT")
+        .put("amount", new BigDecimal("1500.00"))
+        .put("currency", "MXN")
+        .put("description", "Payroll");
+  }
+
+  private static void stubApproved() {
+    stubProvider(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED",
+         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}
+        """);
   }
 
   private static String order(String type, String amount, String currency) {
