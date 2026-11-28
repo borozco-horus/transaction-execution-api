@@ -29,7 +29,7 @@ Sources consulted on 2026-11-26 (Maven Central metadata read at 2026-11-27T01:31
 | Build image | `eclipse-temurin:25-jdk-noble@sha256:4ddc1a8bdaf283421df5487411aff10b797ccf1e06a339041005114c8f489b5c` | n/a | Docker Hub official image; digest of the multi-platform index read with `docker buildx imagetools inspect` on 2026-11-28 |
 | Runtime image | `eclipse-temurin:25-jre-noble@sha256:f3dd0838e69b881cc382237d5901e74ae3705b1056ad964b2e0e523b174fef99` (OpenJDK 25.0.5.1 LTS) | n/a | Same source and date |
 | PostgreSQL image (compose) | `postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | n/a | Same source and date; same 18.7 tag as Testcontainers |
-| WireMock image (compose provider mock) | `wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3` | n/a | Same source and date; same version as the test library |
+| WireMock image (base of `wiremock/Dockerfile`, compose provider mock) | `wiremock/wiremock:3.13.2@sha256:0d4ecb3e4dc8213fd7a4d37d6a78f6e6b553a6d2e15bd51b0999781282ac61b3` | n/a | Same source and date; same version as the test library |
 
 No exceptions to Boot-managed versions.
 
@@ -89,7 +89,7 @@ Decision: Spring `RestClient` over `JdkClientHttpRequestFactory` (the JDK `java.
 ## Container images (2026-11-28)
 - Images are pinned by tag and index digest, so a re-pushed tag cannot change a build. Updating an image means updating its digest here and in `Dockerfile` or `compose.yaml`.
 - The JDK image has no `unzip`. Without it `mvnw` downloads the `.tar.gz` distribution, which fails the zip's `distributionSha256Sum`, so the build stage installs `unzip` from the Ubuntu archive (unpinned package, build stage only; it is not in the runtime image).
-- The runtime image runs as a dedicated system user `app`. The WireMock image runs as root by default; compose runs it as `65534:65534` with the mappings mounted read-only, which it was tested with.
+- The runtime image runs as a dedicated system user `app`. The WireMock image runs as root by default; `wiremock/Dockerfile` copies the mappings into it with mode 0444 and runs it as `65534:65534`. Amended 2026-11-28: the mappings were first bind-mounted read-only, but a clone made with umask 027 left them unreadable to that user, and WireMock started healthy with no stubs.
 
 ## Maven distribution checksum
 `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` (documented property). Apache publishes SHA-512 and a PGP signature, not SHA-256 (Central has `.sha512` and `.asc`, `.sha256` returns 404). Procedure: download `apache-maven-3.10.2-bin.zip`, verify it against the official `.sha512` from downloads.apache.org and Maven Central, then compute its SHA-256. The SHA-256 is derived locally, not published.

@@ -26,7 +26,7 @@ This starts three services, with every port bound to `127.0.0.1` (host ports are
 |---|---|---|
 | `app` | `APP_PORT` (8080) | This API, built by the multi-stage [`Dockerfile`](Dockerfile). It runs as a non-root user, and its base images are pinned by digest. Configuration comes from the environment only. |
 | `postgres` | `POSTGRES_PORT` (5432) | PostgreSQL 18.7. Flyway applies the migrations when the app starts. |
-| `provider` | `PROVIDER_PORT` (8089) | WireMock 3.13.2 serving `POST /provider/v1/execute` from [`wiremock/mappings`](wiremock/mappings) |
+| `provider` | `PROVIDER_PORT` (8089) | WireMock 3.13.2 serving `POST /provider/v1/execute`. The image is built by [`wiremock/Dockerfile`](wiremock/Dockerfile), which copies in [`wiremock/mappings`](wiremock/mappings), so `--build` picks up changed stubs. |
 
 Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /transactions?limit=1`, so it also checks the database.
 
