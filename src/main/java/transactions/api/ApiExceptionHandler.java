@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
+import transactions.application.IdempotencyKeyReusedException;
 import transactions.domain.TransactionViolation;
 import transactions.domain.TransactionViolationException;
 
@@ -29,6 +30,16 @@ class ApiExceptionHandler {
     problem.setTitle("Invalid transaction");
     problem.setProperty("code", e.violation().name());
     return ResponseEntity.status(status).body(problem);
+  }
+
+  @ExceptionHandler(IdempotencyKeyReusedException.class)
+  ResponseEntity<ProblemDetail> idempotencyKeyReused(IdempotencyKeyReusedException e) {
+    var problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.CONFLICT, "The Idempotency-Key was already used with a different request.");
+    problem.setTitle("Idempotency key reused");
+    problem.setProperty("code", "IDEMPOTENCY_KEY_REUSED");
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
   }
 
   @ExceptionHandler(InvalidRequestException.class)

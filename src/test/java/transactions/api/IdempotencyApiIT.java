@@ -147,6 +147,46 @@ class IdempotencyApiIT {
     assertThat(rowCount()).isEqualTo(2);
   }
 
+  @Test
+  void theSameKeyWithDifferentContentReturns409WithoutRevealingTheStoredTransaction()
+      throws Exception {
+    stubApproved();
+    var first = postTransaction("secret-key-1", credit("1500.00", "\"Payroll\""));
+    var originalId = idOf(first);
+
+    var response = postTransaction("secret-key-1", credit("1500.01", "\"Payroll\""));
+
+    assertThat(response.statusCode()).isEqualTo(409);
+    assertThat(response.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
+    var body = json.readTree(response.body());
+    assertThat(body.get("status").intValue()).isEqualTo(409);
+    assertThat(body.get("code").stringValue()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    assertThat(body.has("transactionId")).isFalse();
+    assertThat(body.has("id")).isFalse();
+    assertThat(response.body())
+        .doesNotContain(originalId, "secret-key-1", "account-1", "Payroll", "provider-tx-1");
+    assertOneProviderCallAndOneRow();
+    var stored =
+        jdbc.sql("SELECT status, amount FROM transactions")
+            .query((rs, n) -> rs.getString("status") + " " + rs.getBigDecimal("amount"))
+            .single();
+    assertThat(stored).isEqualTo("EXECUTED 1500.00");
+  }
+
+  @Test
+  void anEmptyDescriptionThenAnAbsentOneWithTheSameKeyReturns409() throws Exception {
+    stubApproved();
+    postTransaction(KEY, credit("1500.00", "\"\""));
+
+    var response = postTransaction(KEY, credit("1500.00", "null"));
+
+    assertThat(response.statusCode()).isEqualTo(409);
+    assertThat(json.readTree(response.body()).get("code").stringValue())
+        .isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    assertOneProviderCallAndOneRow();
+  }
+
   private void assertOneProviderCallAndOneRow() {
     PROVIDER.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
     assertThat(rowCount()).isEqualTo(1);
