@@ -5,7 +5,6 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-// Spec A4 and A6: the provider URL is required; the timeouts default to 2 s and 5 s.
 @ConfigurationProperties("transactions.provider")
 public record ProviderProperties(
     URI baseUrl,
