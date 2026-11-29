@@ -1,0 +1,6 @@
+# Only the build inputs reach the image build context.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/main/

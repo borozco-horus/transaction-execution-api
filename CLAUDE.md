@@ -2,9 +2,10 @@
 
 ## Project facts
 - Purpose: REST API that executes CREDIT/DEBIT transactions against a simulated external provider, persists the outcome and exposes a query endpoint. Coding challenge, 3 calendar days.
-- Stack: Java 25, Spring Boot, Maven (wrapper), PostgreSQL; Flyway arrives with persistence. Exact versions and the Boot-managed version policy: `docs/adr/0003-technology-stack.md`. Do not change a version without updating that ADR.
+- Stack: Java 25, Spring Boot (Spring MVC, `RestClient`), Spring JDBC (`JdbcClient`, explicit SQL, no JPA), Flyway migrations in `src/main/resources/db/migration`, PostgreSQL, Maven (wrapper). Exact versions and the Boot-managed version policy: `docs/adr/0003-technology-stack.md`. Do not change a version without updating that ADR.
 - Requirements: `docs/specs/transaction-execution.md`. Architecture: `docs/architecture.md`. Decisions: `docs/adr/`.
 - Labels in docs: REQUIREMENT (from the challenge), ASSUMPTION, DECISION (accepted), PENDING. Do not implement a PENDING item or a Proposed ADR as if it were decided.
+- Migrations: `scripts/check-migrations.sh [base-ref]` (default `origin/main`) fails if a migration present at the merge base was modified, deleted or renamed; CI runs it on pull requests.
 - Verification: `scripts/verify.sh` runs the Spotless format check and the unit, architecture and integration tests (needs Docker). It fails if any test is skipped, if the architecture or integration suite runs zero tests, or if the unit suite runs zero tests while a production class other than the `@SpringBootApplication` class exists.
 - Out of scope (known limitation): authentication and authorization.
 

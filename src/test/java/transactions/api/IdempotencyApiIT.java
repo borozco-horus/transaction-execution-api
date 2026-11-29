@@ -66,8 +66,14 @@ class IdempotencyApiIT {
   private final HttpClient http = HttpClient.newHttpClient();
   private final JsonMapper json = new JsonMapper();
 
-  @LocalServerPort private int port;
-  @Autowired private JdbcClient jdbc;
+  private final int port;
+  private final JdbcClient jdbc;
+
+  @Autowired
+  IdempotencyApiIT(@LocalServerPort int port, JdbcClient jdbc) {
+    this.port = port;
+    this.jdbc = jdbc;
+  }
 
   @AfterEach
   void reset() {

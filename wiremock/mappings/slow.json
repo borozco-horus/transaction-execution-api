@@ -1,0 +1,19 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "url": "/provider/v1/execute",
+    "bodyPatterns": [
+      { "matchesJsonPath": { "expression": "$.accountId", "equalTo": "acc-slow" } }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "fixedDelayMilliseconds": 7000,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"transactionId\": \"txn-slow\", \"status\": \"APPROVED\", \"balance\": 5500.00, \"executedAt\": \"{{now}}\"}",
+    "transformers": ["response-template"]
+  }
+}

@@ -1,0 +1,444 @@
+openapi: 3.1.0
+info:
+  title: Transaction Execution API
+  version: 1.0.0
+  description: |
+    Executes CREDIT/DEBIT transactions against a simulated external provider, persists the
+    outcome and exposes a query endpoint. Requirements: docs/specs/transaction-execution.md.
+    Authentication and authorization are out of scope (known limitation).
+    Every error is an RFC 9457 problem (`application/problem+json`) with a stable `code`.
+paths:
+  /transactions:
+    post:
+      operationId: executeTransaction
+      summary: Execute a transaction
+      description: |
+        Order of checks: body shape and required fields, then `Idempotency-Key` (spec D8), then
+        the business rules (spec D3). An invalid request never reaches the provider (R8).
+        Status mapping (spec D2): 201 = EXECUTED or REJECTED; 202 = UNKNOWN or PENDING (the
+        outcome at the provider is uncertain); 503 = FAILED (provider not reached) as a problem
+        with `transactionId`. The provider POST is never retried automatically (ADR 0001).
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: |
+            ADR 0002, spec D8. At most one header field. A replay with the same key and the same
+            content returns the stored transaction with the status code of its current status
+            (201, 202 or 503) and does not call the provider again. The same key with different
+            content is 409. Without a key there is no deduplication. After a 503 use a new key.
+          schema:
+            type: string
+            pattern: '^[\x21-\x7E]{1,64}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteTransactionRequest'
+            example:
+              accountId: acct-1001
+              type: CREDIT
+              amount: 1500.00
+              currency: MXN
+              description: Salary
+      responses:
+        '201':
+          description: The provider answered; the status is EXECUTED or REJECTED (spec D2).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+              example:
+                id: 3f2b8c1e-9d4a-4c7e-8b61-0a5d2e7f9c34
+                accountId: acct-1001
+                type: CREDIT
+                amount: 1500.00
+                currency: MXN
+                description: Salary
+                status: EXECUTED
+                providerTransactionId: prov-8841
+                balanceAfter: 2500.00
+                createdAt: '2026-11-27T10:15:30.123456Z'
+                executedAt: '2026-11-27T10:15:31Z'
+                rejectionCode: null
+                rejectionMessage: null
+        '202':
+          description: |
+            The status is UNKNOWN or PENDING: the provider outcome is not known, or the final save
+            failed (spec D2, D10). PENDING may still be in flight; a stale PENDING or an UNKNOWN
+            needs manual reconciliation. Do not assume it failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+              example:
+                id: 3f2b8c1e-9d4a-4c7e-8b61-0a5d2e7f9c35
+                accountId: acct-1001
+                type: DEBIT
+                amount: 200.00
+                currency: MXN
+                description: null
+                status: UNKNOWN
+                providerTransactionId: null
+                balanceAfter: null
+                createdAt: '2026-11-27T10:20:00.000001Z'
+                executedAt: null
+                rejectionCode: null
+                rejectionMessage: null
+        '400':
+          description: |
+            Invalid request (spec D3, D8). `field` is present for UNKNOWN_FIELD,
+            INVALID_FIELD_VALUE, MISSING_FIELD and FIELD_TOO_LONG.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RequestProblem'
+              example:
+                detail: The request is not valid.
+                status: 400
+                title: Invalid request
+                code: INVALID_FIELD_VALUE
+                field: type
+        '409':
+          description: The Idempotency-Key was used with different content (ADR 0002). No id is revealed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/IdempotencyKeyReusedProblem'
+        '415':
+          description: The request Content-Type is not JSON (spec D3).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/UnsupportedMediaTypeProblem'
+        '422':
+          description: A business rule failed (spec D3, R5 to R7).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BusinessRuleProblem'
+        '500':
+          description: Unexpected error; no stack trace or internal message (spec D2, AC 44).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorProblem'
+        '503':
+          description: |
+            PROVIDER_NOT_REACHED: the provider was not reached and the transaction (FAILED) was
+            not executed; `transactionId` identifies it. SERVICE_UNAVAILABLE: the database was
+            unavailable before any id existed (spec D2).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProviderProblem'
+    get:
+      operationId: listTransactions
+      summary: List stored transactions
+      description: |
+        Offset pagination ordered by `createdAt` desc, then `id` desc; filters combine with AND
+        (spec D7). Unknown parameters, repeated parameters and out-of-range values are 400.
+        Names and enum values are case-sensitive.
+      parameters:
+        - name: accountId
+          in: query
+          required: false
+          description: Exact match. Empty, blank, over 64 code points or containing U+0000 is 400.
+          schema:
+            type: string
+            maxLength: 64
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TransactionStatus'
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TransactionType'
+        - name: page
+          in: query
+          required: false
+          description: ASCII digits only; empty is invalid, leading zeros are allowed.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          description: ASCII digits only; empty is invalid, leading zeros are allowed.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: A page of transactions. A page beyond the last is empty with `hasNext` false.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPage'
+              example:
+                items:
+                  - id: 3f2b8c1e-9d4a-4c7e-8b61-0a5d2e7f9c34
+                    accountId: acct-1001
+                    type: CREDIT
+                    amount: 1500.00
+                    currency: MXN
+                    description: Salary
+                    status: EXECUTED
+                    providerTransactionId: prov-8841
+                    balanceAfter: 2500.00
+                    createdAt: '2026-11-27T10:15:30.123456Z'
+                    executedAt: '2026-11-27T10:15:31Z'
+                    rejectionCode: null
+                    rejectionMessage: null
+                page: 1
+                limit: 20
+                hasNext: false
+        '400':
+          description: |
+            INVALID_QUERY_PARAMETER (invalid value or repeated parameter) and
+            UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name. MALFORMED_REQUEST is
+            an undecodable query string and has no `field` (spec D7).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/QueryProblem'
+        '500':
+          description: Unexpected error; no stack trace or internal message (spec D2, AC 44).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorProblem'
+        '503':
+          description: The database is unavailable (spec D2, AC 44).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableProblem'
+components:
+  schemas:
+    TransactionType:
+      type: string
+      enum: [CREDIT, DEBIT]
+    TransactionStatus:
+      type: string
+      description: |
+        PENDING, UNKNOWN: outcome not known (HTTP 202). EXECUTED, REJECTED: provider answered
+        (HTTP 201). FAILED: provider not reached; seen on the API only as a 503 problem (spec D1).
+      enum: [PENDING, EXECUTED, REJECTED, UNKNOWN, FAILED]
+    ExecuteTransactionRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, type, amount, currency]
+      description: |
+        Unknown fields are rejected with 400 UNKNOWN_FIELD (spec A8). No type coercion: a JSON
+        string is not accepted as a number, and a number or boolean is not accepted as a string.
+        A U+0000 character in any string is 400.
+      properties:
+        accountId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Required, non-blank, at most 64 code points (spec A3).
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        amount:
+          type: number
+          description: |
+            JSON number, never a string (spec A5, AC 42). At most 2 decimal places after trailing
+            zeros are stripped, never rounded: 10.000 is valid, 10.001 is 400 INVALID_AMOUNT_SCALE
+            (spec A1). Absolute value up to 99999999999999999.99, otherwise 400
+            AMOUNT_OUT_OF_RANGE (spec A2). Must be greater than 1.00 (422 AMOUNT_TOO_LOW, R5). A
+            DEBIT must not exceed 10000.00 (422 DEBIT_LIMIT_EXCEEDED, R6); CREDIT has no maximum.
+        currency:
+          type: string
+          description: Required, non-blank. Only `MXN`, compared exactly (422 UNSUPPORTED_CURRENCY, R7).
+        description:
+          type: [string, 'null']
+          maxLength: 255
+          description: Optional, at most 255 code points. Absent and null are equivalent; "" is kept as is (spec A3).
+    Transaction:
+      type: object
+      description: Response fields of spec R4 and D4. Every field is always present; unset ones are null.
+      required:
+        - id
+        - accountId
+        - type
+        - amount
+        - currency
+        - description
+        - status
+        - providerTransactionId
+        - balanceAfter
+        - createdAt
+        - executedAt
+        - rejectionCode
+        - rejectionMessage
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        amount:
+          type: number
+          description: JSON number with scale 2, never through floating point (AC 35).
+        currency:
+          type: string
+        description:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        providerTransactionId:
+          type: [string, 'null']
+          description: Non-null only for EXECUTED (spec D4).
+        balanceAfter:
+          type: [number, 'null']
+          description: Balance returned by the provider, scale 2. Non-null only for EXECUTED (spec D4).
+        createdAt:
+          type: string
+          format: date-time
+          description: Set locally at the PENDING insert, truncated to microseconds (spec D5, A7).
+        executedAt:
+          type: [string, 'null']
+          format: date-time
+          description: From the provider, truncated to microseconds. Non-null only for EXECUTED (spec D4, A7).
+        rejectionCode:
+          type: [string, 'null']
+          description: Provider code, at most 64 code points. Non-null only for REJECTED (spec D4, D6).
+        rejectionMessage:
+          type: [string, 'null']
+          description: Provider message, at most 512 code points. Null if the provider sent none (spec D6).
+    TransactionPage:
+      type: object
+      description: Spec D7. There is no total count.
+      required: [items, page, limit, hasNext]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
+        page:
+          type: integer
+          description: The page applied, defaults included.
+        limit:
+          type: integer
+          description: The limit applied, defaults included.
+        hasNext:
+          type: boolean
+          description: Computed by fetching limit + 1 rows.
+    Problem:
+      type: object
+      description: |
+        RFC 9457 problem. `type` (about:blank) and `instance` are omitted by the server when
+        they carry no information; the value of a rejected field is never echoed.
+      required: [title, status, detail, code]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          description: Stable machine-readable code.
+    RequestProblem:
+      description: POST 400.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum:
+                - MALFORMED_REQUEST
+                - UNKNOWN_FIELD
+                - INVALID_FIELD_VALUE
+                - MISSING_FIELD
+                - FIELD_TOO_LONG
+                - INVALID_AMOUNT_SCALE
+                - AMOUNT_OUT_OF_RANGE
+                - INVALID_IDEMPOTENCY_KEY
+            field:
+              type: string
+              description: |
+                Offending body field, truncated to 64 code points. Only for UNKNOWN_FIELD,
+                INVALID_FIELD_VALUE, MISSING_FIELD and FIELD_TOO_LONG (spec D3).
+    BusinessRuleProblem:
+      description: POST 422.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [AMOUNT_TOO_LOW, DEBIT_LIMIT_EXCEEDED, UNSUPPORTED_CURRENCY]
+    IdempotencyKeyReusedProblem:
+      description: POST 409.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [IDEMPOTENCY_KEY_REUSED]
+    UnsupportedMediaTypeProblem:
+      description: POST 415.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [UNSUPPORTED_MEDIA_TYPE]
+    InternalErrorProblem:
+      description: POST and GET 500.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [INTERNAL_ERROR]
+    ProviderProblem:
+      description: POST 503.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [PROVIDER_NOT_REACHED, SERVICE_UNAVAILABLE]
+            transactionId:
+              type: string
+              format: uuid
+              description: The FAILED transaction. Only for PROVIDER_NOT_REACHED (spec D2).
+    ServiceUnavailableProblem:
+      description: GET 503.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [SERVICE_UNAVAILABLE]
+    QueryProblem:
+      description: GET 400.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [INVALID_QUERY_PARAMETER, UNKNOWN_QUERY_PARAMETER, MALFORMED_REQUEST]
+            field:
+              type: string
+              description: Parameter name, truncated to 64 code points. Absent for MALFORMED_REQUEST (spec D7).

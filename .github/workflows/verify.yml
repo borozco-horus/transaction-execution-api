@@ -23,6 +23,44 @@ jobs:
           cache: maven
       - run: ./scripts/verify.sh
 
+  # Builds both images and runs the compose stack on x86-64 and on real arm64.
+  smoke:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      BASE: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cp .env.example .env
+      - run: docker compose up -d --build --wait
+      - name: Smoke requests
+        run: |
+          set -euo pipefail
+          check() {
+            local name="$1" expected_code="$2" expected_body="$3"; shift 3
+            local code
+            code="$(curl -sS -o response.json -w '%{http_code}' "$@")"
+            echo "$name: HTTP $code $(cat response.json)"
+            [[ "$code" == "$expected_code" ]] || { echo "::error::$name: expected HTTP $expected_code, got $code"; exit 1; }
+            grep -q "$expected_body" response.json || { echo "::error::$name: body lacks $expected_body"; exit 1; }
+          }
+          check executed 201 '"status":"EXECUTED"' -X POST "$BASE/transactions" -H 'Content-Type: application/json' \
+            -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"}'
+          check rejected 201 '"status":"REJECTED"' -X POST "$BASE/transactions" -H 'Content-Type: application/json' \
+            -d '{"accountId": "acc-rejected", "type": "DEBIT", "amount": 250.00, "currency": "MXN"}'
+          check query 200 '"items":\[' "$BASE/transactions?accountId=acc-123456"
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down -v
+
   migrations:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
