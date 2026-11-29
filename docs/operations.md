@@ -31,6 +31,7 @@ set -a && . ./.env && set +a
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JDBC connection |
 | `PROVIDER_BASE_URL` | Provider base URL. It is required, and the app does not start without a valid absolute http(s) URL. |
 | `TRANSACTIONS_PROVIDER_CONNECT_TIMEOUT`, `TRANSACTIONS_PROVIDER_RESPONSE_TIMEOUT` | Optional. Defaults are `2s` and `5s` (spec A6). |
+| `DB_STATEMENT_TIMEOUT`, `DB_SOCKET_TIMEOUT_SECONDS` | Optional database timeouts (spec D15). Defaults `2s` and `10`. The statement timeout is a duration in whole seconds that cancels a repository statement (500 on `GET`), and does not apply to Flyway. The socket timeout is in whole seconds, bounds a read on a connection that stopped answering, and applies to every connection, Flyway's included: a migration statement that runs longer than it fails start-up, so raise it for that deploy. |
 | `TRANSACTIONS_PROVIDER_MAX_CONCURRENT_CALLS` | Optional. Provider calls in flight; one more is rejected at once as `PROVIDER_NOT_REACHED`. Default `50`, at least 1 (spec D14). |
 | `TRANSACTIONS_PROVIDER_CIRCUITBREAKER_SLIDINGWINDOWSIZE`, `..._MINIMUMCALLS`, `..._FAILURERATETHRESHOLD`, `..._OPENDURATION`, `..._HALFOPENCALLS` | Optional circuit breaker (spec D14). Defaults `20`, `10`, `50` (percent), `10s`, `3`. Invalid values stop start-up. |
 

@@ -36,4 +36,11 @@ class PostgresConnectionIT {
 
     assertThat(pool.getConnectionTimeout()).isEqualTo(2000);
   }
+
+  @Test
+  void poolConnectionsCarryTheTenSecondSocketTimeout() throws Exception {
+    try (var connection = dataSource.getConnection()) {
+      assertThat(connection.getNetworkTimeout()).isEqualTo(10_000);
+    }
+  }
 }
