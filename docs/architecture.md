@@ -23,8 +23,8 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 ## Execute flow (ADR 0001, ADR 0002)
 1. `api` maps the request and validates the shape (400).
 2. `domain` rejects an amount with more than 2 decimals after stripping trailing zeros, normalizes it to scale 2 without rounding, then applies business rules (spec D3 order). `api` translates `INVALID_AMOUNT_SCALE` to 400 and the R5 to R7 violations to 422.
-3. `application` inserts the PENDING row, with idempotency key and request hash when present, in one atomic insert. On a key unique violation only, it reads the existing row and compares hashes; that request never calls the provider.
-4. The request that inserted the row calls `TransactionProvider` outside any database transaction. The adapter has no automatic retries and does not follow redirects. Before sending, it checks its concurrency limit and its circuit breaker; a call rejected by either returns `NotReached` without a request (spec D14).
+3. `application` inserts the PENDING row, with idempotency key and request hash when present, in one atomic insert. On a key unique violation only, it reads the existing row and compares hashes; that request does not call the provider, unless the stored transaction is `FAILED` and this request wins the conditional update that puts it back to `PENDING` (spec D20).
+4. The request that inserted the row, or that won the re-attempt, calls `TransactionProvider` outside any database transaction. The adapter does not follow redirects and never repeats a request that may have been sent. Before sending, it checks its concurrency limit and its circuit breaker; a call rejected by either returns `NotReached` without a request (spec D14). An attempt that failed before any byte left (connection refused, DNS failure, connect timeout) is tried again at most twice, within a time bound (spec D19).
 5. `application` stores the final status with an update conditional on the row still being PENDING. If no row matches, it re-reads the row and responds from the persisted status (spec D10).
 
 ## Query flow
