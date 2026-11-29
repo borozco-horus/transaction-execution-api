@@ -665,6 +665,171 @@ class HttpTransactionProviderIT {
     }
   }
 
+  @FunctionalInterface
+  private interface Pause {
+    void during(int waitNumber) throws InterruptedException;
+  }
+
+  private static final class RecordingProvider extends HttpTransactionProvider {
+    private final List<Duration> waits = new ArrayList<>();
+    private final Pause pause;
+
+    RecordingProvider(ProviderProperties properties, Pause pause) {
+      super(properties);
+      this.pause = pause;
+    }
+
+    @Override
+    void pause(Duration wait) throws InterruptedException {
+      waits.add(wait);
+      pause.during(waits.size());
+    }
+  }
+
+  private static int freePort() throws IOException {
+    try (var socket = new ServerSocket(0)) {
+      return socket.getLocalPort();
+    }
+  }
+
+  private static RecordingProvider refusedProvider(
+      int port, Duration connectTimeout, ProviderProperties.CircuitBreaker breaker, Pause pause) {
+    return new RecordingProvider(
+        new ProviderProperties(
+            URI.create("http://localhost:" + port),
+            connectTimeout,
+            Duration.ofMillis(5000),
+            50,
+            breaker),
+        pause);
+  }
+
+  private static final ProviderProperties.CircuitBreaker ROOMY_BREAKER =
+      new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3);
+
+  // Spec D19, AC 67.
+  @Test
+  @Timeout(20)
+  void refusedTwiceThenApprovedIsApprovedAfterTwoJitteredWaitsAndOneRequest() throws IOException {
+    int port = freePort();
+    var revived = new WireMockServer(options().port(port));
+    try {
+      var retrying =
+          refusedProvider(
+              port,
+              Duration.ofMillis(300),
+              ROOMY_BREAKER,
+              waitNumber -> {
+                if (waitNumber == 2) {
+                  revived.start();
+                  revived.stubFor(
+                      post(EXECUTE_PATH)
+                          .willReturn(
+                              aResponse()
+                                  .withStatus(200)
+                                  .withHeader("Content-Type", "application/json")
+                                  .withBody(
+                                      """
+                                      {"transactionId": "provider-tx-1", "status": "APPROVED",
+                                       "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}
+                                      """)));
+                }
+              });
+
+      var outcome = retrying.execute(pending());
+
+      assertThat(outcome).isInstanceOf(ProviderOutcome.Approved.class);
+      assertThat(retrying.waits).hasSize(2);
+      assertThat(retrying.waits.get(0)).isBetween(Duration.ofMillis(50), Duration.ofMillis(100));
+      assertThat(retrying.waits.get(1)).isBetween(Duration.ofMillis(100), Duration.ofMillis(200));
+      revived.verify(1, anyRequestedFor(urlEqualTo(EXECUTE_PATH)));
+      assertThat(revived.getAllServeEvents()).hasSize(1);
+    } finally {
+      revived.stop();
+    }
+  }
+
+  @Test
+  @Timeout(20)
+  void alwaysRefusedIsNotReachedAfterThreeAttemptsWithWaitsInsideTheJitterRange()
+      throws IOException {
+    var retrying =
+        refusedProvider(
+            freePort(),
+            Duration.ofMillis(300),
+            new ProviderProperties.CircuitBreaker(1000, 1000, 100, OPEN, 3),
+            waitNumber -> {});
+
+    var outcome = retrying.execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).hasSize(2);
+    // Repeated so that a missing lower or upper bound of the random wait cannot pass by chance.
+    for (int call = 0; call < 30; call++) {
+      retrying.execute(pending());
+    }
+    for (int i = 0; i < retrying.waits.size(); i += 2) {
+      assertThat(retrying.waits.get(i)).isBetween(Duration.ofMillis(50), Duration.ofMillis(100));
+      assertThat(retrying.waits.get(i + 1))
+          .isBetween(Duration.ofMillis(100), Duration.ofMillis(200));
+    }
+  }
+
+  @Test
+  @Timeout(20)
+  void noRetryStartsWhenTheTimeBoundDoesNotAllowIt() throws IOException {
+    var retrying =
+        new RecordingProvider(
+            new ProviderProperties(
+                URI.create("http://localhost:" + freePort()),
+                Duration.ofMillis(500),
+                Duration.ofMillis(500),
+                50,
+                ROOMY_BREAKER),
+            waitNumber -> {});
+
+    var outcome = retrying.execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).isEmpty();
+  }
+
+  @Test
+  @Timeout(20)
+  void circuitOpeningAfterAFailedAttemptEndsTheCallWithoutAnotherWait() throws IOException {
+    var retrying =
+        refusedProvider(
+            freePort(),
+            Duration.ofMillis(300),
+            new ProviderProperties.CircuitBreaker(2, 2, 100, OPEN, 3),
+            waitNumber -> {});
+
+    var outcome = retrying.execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).hasSize(1);
+  }
+
+  @Test
+  @Timeout(20)
+  void interruptedWaitIsNotReachedAndKeepsTheInterruptFlag() throws IOException {
+    var retrying =
+        refusedProvider(
+            freePort(),
+            Duration.ofMillis(300),
+            ROOMY_BREAKER,
+            waitNumber -> {
+              throw new InterruptedException();
+            });
+
+    var outcome = retrying.execute(pending());
+
+    // Thread.interrupted() also clears the flag for the tests that follow.
+    assertThat(Thread.interrupted()).isTrue();
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).hasSize(1);
+  }
+
   private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
     return new HttpTransactionProvider(
         new ProviderProperties(

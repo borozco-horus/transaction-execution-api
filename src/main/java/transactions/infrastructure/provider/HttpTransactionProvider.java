@@ -8,9 +8,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +34,8 @@ import transactions.domain.TransactionOrder;
 public class HttpTransactionProvider implements TransactionProvider {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
+  // Spec D19: the full backoff before each retry; the wait is random between half of it and it.
+  private static final Duration[] BACKOFFS = {Duration.ofMillis(100), Duration.ofMillis(200)};
   private static final int MAX_TRANSACTION_ID_LENGTH = 128;
   private static final int MAX_CODE_CODE_POINTS = 64;
   private static final int MAX_MESSAGE_CODE_POINTS = 512;
@@ -49,9 +53,13 @@ public class HttpTransactionProvider implements TransactionProvider {
   private final RestClient client;
   private final Semaphore calls;
   private final CircuitBreaker breaker;
+  private final Duration connectTimeout;
+  private final Duration responseTimeout;
 
   public HttpTransactionProvider(ProviderProperties properties) {
     this.calls = new Semaphore(properties.maxConcurrentCalls());
+    this.connectTimeout = properties.connectTimeout();
+    this.responseTimeout = properties.responseTimeout();
     var circuit = properties.circuitBreaker();
     // The default is no background transition: the state changes on the first call after the wait.
     this.breaker =
@@ -99,12 +107,42 @@ public class HttpTransactionProvider implements TransactionProvider {
       return new ProviderOutcome.NotReached();
     }
     try {
-      if (!breaker.tryAcquirePermission()) {
-        return new ProviderOutcome.NotReached();
-      }
-      return sendAndRecord(request);
+      return attempt(request);
     } finally {
       calls.release();
+    }
+  }
+
+  // Spec D19: only a call proven not sent is retried. The concurrency slot is held for all the
+  // attempts and waits; every attempt needs its own circuit permission, asked before its wait.
+  private ProviderOutcome attempt(ObjectNode request) {
+    var start = System.nanoTime();
+    if (!breaker.tryAcquirePermission()) {
+      return new ProviderOutcome.NotReached();
+    }
+    for (int retry = 0; ; retry++) {
+      var outcome = sendAndRecord(request);
+      if (!(outcome instanceof ProviderOutcome.NotReached) || retry == BACKOFFS.length) {
+        return outcome;
+      }
+      var backoff = BACKOFFS[retry];
+      var elapsed = Duration.ofNanos(System.nanoTime() - start);
+      if (elapsed.plus(backoff).plus(connectTimeout).compareTo(responseTimeout.dividedBy(2)) > 0) {
+        return outcome;
+      }
+      if (!breaker.tryAcquirePermission()) {
+        return outcome;
+      }
+      try {
+        pause(
+            Duration.ofMillis(
+                ThreadLocalRandom.current()
+                    .nextLong(backoff.toMillis() / 2, backoff.toMillis() + 1)));
+      } catch (InterruptedException e) {
+        breaker.releasePermission();
+        Thread.currentThread().interrupt();
+        return outcome;
+      }
     }
   }
 
@@ -126,6 +164,11 @@ public class HttpTransactionProvider implements TransactionProvider {
       breaker.releasePermission();
       throw e;
     }
+  }
+
+  // Package-private so tests can observe the wait without sleeping.
+  void pause(Duration wait) throws InterruptedException {
+    Thread.sleep(wait);
   }
 
   private static final class ProviderFailure extends RuntimeException {
