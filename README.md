@@ -90,7 +90,7 @@ Design choices: PostgreSQL with explicit SQL (`JdbcClient`) and Flyway, no JPA, 
 ## Layers
 
 ```mermaid
-flowchart LR
+flowchart TB
     api["api<br/>controller, error mapping"]
     infra["infrastructure<br/>JDBC repository, HTTP provider client"]
     subgraph application
