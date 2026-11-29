@@ -2,7 +2,11 @@
 
 REST API that executes CREDIT/DEBIT transactions against an external provider (simulated with WireMock), stores every outcome in PostgreSQL and calls the provider at most once per transaction.
 
-[![verify](https://github.com/borozco-horus/transaction-execution-api/actions/workflows/verify.yml/badge.svg)](https://github.com/borozco-horus/transaction-execution-api/actions/workflows/verify.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/borozco-horus/transaction-execution-api/verify.yml?branch=main&label=CI)](https://github.com/borozco-horus/transaction-execution-api/actions/workflows/verify.yml)
+![Java 25](https://img.shields.io/badge/Java-25-blue)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-blue)
+![PostgreSQL 18.7](https://img.shields.io/badge/PostgreSQL-18.7-blue)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-blue)
 
 ## Quickstart
 
@@ -17,7 +21,9 @@ $ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-
 201
 ```
 
-More requests with their real outputs (every outcome, idempotency, validation, queries) and the mock's `accountId` table: [`docs/demo.md`](docs/demo.md). Services, ports, troubleshooting and tested environments: [`docs/operations.md`](docs/operations.md).
+![Terminal demo: compose up, a 201 EXECUTED, an idempotent replay, a 409 and a 202 UNKNOWN](docs/demo.gif)
+
+The GIF is recorded from [`docs/demo.tape`](docs/demo.tape) with [VHS](https://github.com/charmbracelet/vhs); the commands in it really run. More requests with their real outputs (every outcome, idempotency, validation, queries) and the mock's `accountId` table: [`docs/demo.md`](docs/demo.md). Services, ports, troubleshooting and tested environments: [`docs/operations.md`](docs/operations.md).
 
 ## How `POST /transactions` works
 
@@ -79,7 +85,29 @@ sequenceDiagram
 - **Validation before side effects:** shape (400) and rules R5 to R7 (422) are checked before any insert or provider call ([spec D3](docs/specs/transaction-execution.md#4-decisions-accepted)).
 - **Proven by tests:** tests that passed without a production change were mutation-checked, ten concurrent requests share one key, and the compose stack runs in CI on amd64 and arm64 ([architecture](docs/architecture.md#test-layers)).
 
-Design choices: PostgreSQL with explicit SQL (`JdbcClient`) and Flyway, no JPA, so the atomic insert and the conditional update stay visible as single statements ([ADR 0003](docs/adr/0003-technology-stack.md#persistence-access-2026-11-28)). Offset pagination without `COUNT(*)`, served by two composite indexes checked on 1,000,000 rows ([evidence](docs/evidence/transaction-query-explain.md)); ArchUnit enforces the [layers](docs/architecture.md#layers).
+Design choices: PostgreSQL with explicit SQL (`JdbcClient`) and Flyway, no JPA, so the atomic insert and the conditional update stay visible as single statements ([ADR 0003](docs/adr/0003-technology-stack.md#persistence-access-2026-11-28)). Offset pagination without `COUNT(*)`, served by two composite indexes checked on 1,000,000 rows ([evidence](docs/evidence/transaction-query-explain.md)).
+
+## Layers
+
+```mermaid
+flowchart LR
+    api["api<br/>controller, error mapping"]
+    infra["infrastructure<br/>JDBC repository, HTTP provider client"]
+    subgraph application
+        uc["use cases<br/>ExecuteTransaction, QueryTransactions"]
+        repo[/"port: TransactionRepository"/]
+        prov[/"port: TransactionProvider"/]
+    end
+    domain["domain<br/>Transaction, money rules R5 to R7"]
+    api --> uc
+    uc --> repo
+    uc --> prov
+    infra -. implements .-> repo
+    infra -. implements .-> prov
+    application --> domain
+```
+
+`api` and `infrastructure` may also use `domain` types. ArchUnit enforces these rules ([architecture](docs/architecture.md#layers)).
 
 ## API
 
