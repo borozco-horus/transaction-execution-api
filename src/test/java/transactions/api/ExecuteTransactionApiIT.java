@@ -630,7 +630,8 @@ class ExecuteTransactionApiIT {
           .filteredOn(event -> event.getLevel() == Level.ERROR)
           .extracting(ILoggingEvent::getFormattedMessage)
           .containsExactly(
-              "Unexpected error: errorType=org.springframework.dao.DataIntegrityViolationException");
+              "Unexpected error: errorType=org.springframework.dao.DataIntegrityViolationException,"
+                  + " rootCauseType=org.postgresql.util.PSQLException, sqlState=23514");
       assertThat(logs.list)
           .filteredOn(event -> event.getLevel() == Level.ERROR)
           .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());

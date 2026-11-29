@@ -1,5 +1,10 @@
 package transactions.api;
 
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
@@ -76,7 +81,7 @@ class ApiExceptionHandler {
   // handles database errors after the PENDING insert, so this one happened before any id existed.
   @ExceptionHandler(DataAccessResourceFailureException.class)
   ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
-    log.error("Database unavailable: errorType={}", e.getClass().getName());
+    log.error("Database unavailable: {}", describe(e));
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable.");
@@ -114,13 +119,39 @@ class ApiExceptionHandler {
           .headers(spring.getHeaders())
           .body(spring.getBody());
     }
-    log.error("Unexpected error: errorType={}", e.getClass().getName());
+    log.error("Unexpected error: {}", describe(e));
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
     problem.setTitle("Internal error");
     problem.setProperty("code", "INTERNAL_ERROR");
     return ResponseEntity.internalServerError().body(problem);
+  }
+
+  // Spec D18: types and the SQLState only, never a message, a trace or a value.
+  private static String describe(Throwable error) {
+    var chain = causeChain(error);
+    var sqlState =
+        chain.stream()
+            .filter(SQLException.class::isInstance)
+            .map(cause -> ((SQLException) cause).getSQLState())
+            .findFirst()
+            .orElse(null);
+    return "errorType=%s, rootCauseType=%s, sqlState=%s"
+        .formatted(
+            error.getClass().getName(),
+            chain.getLast().getClass().getName(),
+            sqlState == null ? "-" : sqlState);
+  }
+
+  // A cause cycle ends the chain at the first repeated throwable.
+  private static List<Throwable> causeChain(Throwable error) {
+    var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+    var chain = new ArrayList<Throwable>();
+    for (var cause = error; cause != null && seen.add(cause); cause = cause.getCause()) {
+      chain.add(cause);
+    }
+    return chain;
   }
 
   private static String fieldOf(DatabindException e) {
