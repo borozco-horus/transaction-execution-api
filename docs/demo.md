@@ -75,13 +75,28 @@ $ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-
 
 $ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
     -d '{"accountId": "acc-123456", "type": "credit", "amount": 1500.00, "currency": "MXN"}'
-{"detail":"The request is not valid.","status":400,"title":"Invalid request","code":"INVALID_FIELD_VALUE","field":"type"}
+{"detail":"type must be CREDIT or DEBIT.","status":400,"title":"Invalid request","code":"INVALID_FIELD_VALUE","field":"type"}
 400
 
 $ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: text/plain' -d 'hello'
 {"detail":"The request body must be application/json.","status":415,"title":"Unsupported media type","code":"UNSUPPORTED_MEDIA_TYPE"}
 415
 ```
+
+Provider not reached, then a replay with the same key (recorded on 2026-11-29 with the provider container stopped, then started again). The stopped container does not answer, so the first request ends in a connect timeout after 2 s, is stored as `FAILED` and answers 503. The replay re-attempts the same transaction (spec D20):
+
+```console
+$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-failed-1' \
+    -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"}'
+{"detail":"The provider was not reached; the transaction was not executed.","status":503,"title":"Provider not reached","code":"PROVIDER_NOT_REACHED","transactionId":"ee035a61-7df2-41ed-9074-fc83f39afda4"}
+503
+
+$ docker compose start provider    # then the same request again
+{"id":"ee035a61-7df2-41ed-9074-fc83f39afda4","accountId":"acc-123456","type":"CREDIT","amount":1500.00,"currency":"MXN","description":null,"status":"EXECUTED","providerTransactionId":"txn-xtqbytdtpzfs","balanceAfter":5500.00,"createdAt":"2026-11-29T16:51:59.472511Z","executedAt":"2026-11-29T16:52:02Z","rejectionCode":null,"rejectionMessage":null}
+201
+```
+
+The 400 outputs for `type` (above) and `status` (below) were recorded again on 2026-11-29, when the `detail` sentences changed (spec D21).
 
 Query with filters:
 
@@ -91,7 +106,7 @@ $ curl -s -w '\n%{http_code}\n' 'localhost:8080/transactions?accountId=acc-12345
 200
 
 $ curl -s -w '\n%{http_code}\n' 'localhost:8080/transactions?status=executed'
-{"detail":"The request is not valid.","status":400,"title":"Invalid request","code":"INVALID_QUERY_PARAMETER","field":"status"}
+{"detail":"status must be given once and be one of PENDING, EXECUTED, REJECTED, UNKNOWN, FAILED.","status":400,"title":"Invalid request","code":"INVALID_QUERY_PARAMETER","field":"status"}
 400
 ```
 
