@@ -43,7 +43,7 @@ Tested on 2026-11-28 on Linux amd64 with Docker 29.9.2 and Compose v5.6.1:
 - A clone made with `umask 027`.
 - `docker compose restart app`, and stopping and starting `postgres` while the app runs (503 while it is down, then 2xx with no manual step).
 
-The pinned images are multi-platform and include linux/arm64 (`docker buildx imagetools inspect`), but no arm64, macOS or Windows host was tested.
+On every pull request, CI runs the same `cp .env.example .env` and `docker compose up -d --build --wait` on `ubuntu-latest` (x86-64) and `ubuntu-24.04-arm` (arm64). It then checks a 201 `EXECUTED`, a 201 `REJECTED` and a 200 query. No macOS or Windows host was tested.
 
 The provider mock chooses its outcome by `accountId`:
 
@@ -81,7 +81,7 @@ set -a && . ./.env && set +a
 ./mvnw spotless:apply     # fix formatting
 ```
 
-Docker is required: the integration tests start PostgreSQL 18.7 with Testcontainers and the provider with an in-process WireMock. `verify.sh` fails if any test is skipped or if a required suite runs zero tests. CI runs it on every pull request and on pushes to `main`. On pull requests CI also builds the Docker image and runs [`scripts/check-migrations.sh`](scripts/check-migrations.sh), which fails if a migration that already exists on `main` was changed.
+Docker is required: the integration tests start PostgreSQL 18.7 with Testcontainers and the provider with an in-process WireMock. `verify.sh` fails if any test is skipped or if a required suite runs zero tests. CI runs it on every pull request and on pushes to `main`. On pull requests CI also runs the compose smoke test on x86-64 and arm64 (see above) and [`scripts/check-migrations.sh`](scripts/check-migrations.sh), which fails if a migration that already exists on `main` was changed.
 
 Test layers:
 - Unit tests cover the domain rules, the use cases (with an in-memory repository and a recording provider), the request hash, query parameter parsing and the OpenAPI document (`OpenApiDocumentTest` checks it against the code).
@@ -201,7 +201,7 @@ The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{
 - The pool waits at most 2 s for a connection. With the database down, a request answers 503 within about 2 s. When the pool is exhausted, a request also fails after 2 s: with 503 before the PENDING insert, or with 202 PENDING if the final save gets no connection (spec D10). The pool size is Hikari's default and is not tuned.
 - No metrics, tracing or health endpoint: Actuator is not included. The compose healthcheck uses `GET /transactions?limit=1`.
 - The provider mock is static: `balance` is always 5500.00 and no account state is kept.
-- The image build skips tests, because they run in `verify.sh`. CI builds the image on pull requests but does not start it.
+- The image build skips tests, because they run in `verify.sh`. The CI smoke test checks three requests, not the full README sequence.
 - The OpenAPI file is hand-written. `OpenApiDocumentTest` checks its paths, status codes, problem codes and schemas against the code, but it is not generated from the controllers. Spring's generic 404, 405 and 406 responses are not described.
 - An undecodable query string is mapped to 400 through a Tomcat exception type. Changing the servlet container would turn it back into a 500.
 
