@@ -18,6 +18,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -153,6 +154,11 @@ public class HttpTransactionProvider implements TransactionProvider {
           JsonNode body;
           try {
             body = JSON.readTree(response.getBody());
+          } catch (JacksonIOException e) {
+            // The stream failed while the body was read: an I/O failure whatever the status, as
+            // for a timeout (spec D14). Same type as a failure before the headers.
+            throw new ResourceAccessException(
+                "I/O error while reading the provider response", e.getCause());
           } catch (JacksonException e) {
             return new Answer(
                 new ProviderOutcome.Unknown(), response.getStatusCode().is5xxServerError());

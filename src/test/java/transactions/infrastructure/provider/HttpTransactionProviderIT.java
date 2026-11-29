@@ -21,12 +21,14 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -718,6 +720,52 @@ class HttpTransactionProviderIT {
     stubApproved(0);
     assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
     assertThat(executeRequests()).isEqualTo(17);
+  }
+
+  // Spec D14: a body cut short by the closed connection is an I/O failure of the call, so it counts
+  // for the breaker although the 200 status line arrived. The outcome stays UNKNOWN (D6). WireMock
+  // cannot send fewer bytes than its Content-Length, so a plain socket plays the provider.
+  @Test
+  @Timeout(20)
+  void bodyCutShortAfterAStatus200OpensTheCircuit() throws IOException {
+    var received = new AtomicInteger();
+    try (var server = new ServerSocket(0)) {
+      var acceptor =
+          Thread.ofVirtual()
+              .start(() -> {
+                while (!server.isClosed()) {
+                  try (var socket = server.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                    received.incrementAndGet();
+                    socket
+                        .getOutputStream()
+                        .write(
+                            ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                    + "Content-Length: 200\r\n\r\n{\"status\":\"APPR")
+                                .getBytes(StandardCharsets.UTF_8));
+                  } catch (IOException e) {
+                    return;
+                  }
+                }
+              });
+      var breaker =
+          new HttpTransactionProvider(
+              new ProviderProperties(
+                  URI.create("http://localhost:" + server.getLocalPort()),
+                  Duration.ofSeconds(2),
+                  Duration.ofSeconds(2),
+                  50,
+                  new ProviderProperties.CircuitBreaker(2, 2, 100, OPEN, 1)));
+
+      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+      assertThat(received.get()).isEqualTo(2);
+
+      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());
+      assertThat(received.get()).isEqualTo(2);
+      server.close();
+      acceptor.interrupt();
+    }
   }
 
   private static ProviderProperties providerProperties(URI baseUrl, Duration responseTimeout) {
