@@ -29,53 +29,29 @@ The GIF is recorded from [`docs/demo.tape`](docs/demo.tape) with [VHS](https://g
 
 ```mermaid
 sequenceDiagram
-    autonumber
     participant C as Client
-    participant A as API controller
-    participant U as ExecuteTransaction
+    participant A as API
     participant DB as PostgreSQL
     participant P as Provider
-    C->>A: POST /transactions, optional Idempotency-Key
-    A->>A: validate body shape and key (400)
-    A->>U: execute
-    U->>U: validate scale and range (400), rules R5 to R7 (422)
-    U->>DB: INSERT PENDING row and commit (with a key, ON CONFLICT DO NOTHING)
-    alt key already stored, 0 rows inserted
-        U->>DB: SELECT by key and compare request hashes
-        U-->>A: same hash, stored transaction. Other hash, 409. Flow ends here, no provider call
-    end
-    Note over U,P: no database transaction is open during the call
-    U->>U: provider adapter checks its concurrency limit and circuit breaker
-    U->>P: POST /provider/v1/execute, once, no retry, no redirects
-    alt valid APPROVED
-        P-->>U: 200 with a valid APPROVED body = EXECUTED
-    else valid REJECTED
-        P-->>U: 4xx or 5xx with a valid REJECTED body = REJECTED
-    else any other response
-        P-->>U: other status, 3xx, unparseable or contract-breaking body = UNKNOWN
-    else no response
-        U->>U: response or connect timeout, dropped connection, adapter error = UNKNOWN
-    else request never left
-        U->>U: connection refused, DNS failure, limit full or circuit open = FAILED
-    end
-    U->>DB: UPDATE ... WHERE id = :id AND status = 'PENDING'
-    alt one row updated
-        U-->>A: EXECUTED, REJECTED, UNKNOWN or FAILED
-    else update fails, or no row matched and the re-read fails or is still PENDING
-        U-->>A: PENDING
-    else no row matched, row already final
-        U-->>A: persisted status, nothing overwritten
-    end
-    A-->>C: 201 or 202 with Location, or 503, by status
+    C->>A: POST /transactions
+    A->>A: validate (400, 422)
+    A->>DB: insert PENDING, commit
+    Note over A,P: no database transaction open
+    A->>P: execute, once
+    P-->>A: answer, if any
+    A->>DB: update if PENDING
+    A-->>C: 201, 202 or 503
 ```
 
-| Status | HTTP | When |
+| Provider result | Stored status | HTTP code |
 |---|---|---|
-| `EXECUTED` | 201 | The provider answered 200 with a valid `APPROVED` body. |
-| `REJECTED` | 201 | The provider answered 4xx or 5xx with a valid `REJECTED` body. |
-| `UNKNOWN` | 202 | Any doubt: response timeout, connect timeout, dropped connection, redirect, unparseable or contract-breaking response. |
-| `FAILED` | 503 `PROVIDER_NOT_REACHED` | The request provably never left: connection refused, DNS failure, or the adapter did not send it because its concurrency limit was full or its circuit was open. |
-| `PENDING` | 202 | The final save failed, or matched no row and the row could not be re-read or is still `PENDING`. |
+| Approved: 200 with a valid `APPROVED` body | `EXECUTED` | 201 |
+| Rejected: 4xx or 5xx with a valid `REJECTED` body | `REJECTED` | 201 |
+| Timeout or unclear answer: response or connect timeout, dropped connection, redirect, unparseable or contract-breaking response | `UNKNOWN` | 202 |
+| Not reached: connection refused, DNS failure, or not sent because the circuit was open or the concurrency limit was full | `FAILED` | 503 `PROVIDER_NOT_REACHED` |
+| Any result, but the final save failed | stays `PENDING` | 202 |
+
+201 and 202 carry `Location: /transactions/{id}`. The provider call is never retried. A request whose `Idempotency-Key` is already stored inserts nothing and makes no call: it returns the stored transaction, or 409 if the content differs. If the final update finds the row no longer `PENDING`, nothing is overwritten and the response follows the stored row ([spec D10](docs/specs/transaction-execution.md#4-decisions-accepted)).
 
 ## Why it is safe
 
