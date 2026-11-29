@@ -7,6 +7,8 @@ info:
     outcome and exposes a query endpoint. Requirements: docs/specs/transaction-execution.md.
     Authentication and authorization are out of scope (known limitation).
     Every error is an RFC 9457 problem (`application/problem+json`) with a stable `code`.
+    Every response carries an `X-Request-Id` header: the request's own `X-Request-Id` when it is 1 to
+    64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, otherwise a generated UUID.
 paths:
   /transactions:
     post:
