@@ -13,17 +13,12 @@ REST API that executes CREDIT/DEBIT transactions against an external provider (s
 Requires Docker with Compose v2.
 
 ```console
-$ cp .env.example .env      # placeholder values; change the password
 $ docker compose up -d --build --wait
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN", "description": "Transferencia recibida"}'
-{"id":"fa79c1f1-3644-4a42-8031-e5a2ac074c0d","accountId":"acc-123456","type":"CREDIT","amount":1500.00,"currency":"MXN","description":"Transferencia recibida","status":"EXECUTED","providerTransactionId":"txn-puweglz5ftpp","balanceAfter":5500.00,"createdAt":"2026-11-28T23:17:12.340572Z","executedAt":"2026-11-28T23:17:12Z","rejectionCode":null,"rejectionMessage":null}
-201
 ```
 
-![Terminal demo: compose up, a 201 EXECUTED, an idempotent replay, a 409 and a 202 UNKNOWN](docs/demo.gif)
+![Terminal recording: docker compose up -d --build --wait, the health check returning UP, and the Swagger UI address](docs/demo.gif)
 
-The GIF is recorded from [`docs/demo.tape`](docs/demo.tape) with [VHS](https://github.com/charmbracelet/vhs); the commands in it really run. More requests with their real outputs (every outcome, idempotency, validation, queries) and the mock's `accountId` table: [`docs/demo.md`](docs/demo.md). Services, ports, troubleshooting and tested environments: [`docs/operations.md`](docs/operations.md).
+Try the full flow in Swagger UI: [`docs/demo.md`](docs/demo.md)
 
 ## How `POST /transactions` works
 
@@ -106,6 +101,7 @@ Requires JDK 25 and Docker. Details and variables: [`docs/operations.md`](docs/o
 
 ```sh
 docker compose up -d --wait postgres provider   # database and provider mock only
+cp .env.example .env                            # the local run has no defaults
 set -a && . ./.env && set +a                    # load the variables from .env
 ./mvnw spring-boot:run                          # run the app on the JVM
 ./scripts/verify.sh                             # format check, unit, architecture and integration tests

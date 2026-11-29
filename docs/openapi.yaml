@@ -9,6 +9,13 @@ info:
     Every error is an RFC 9457 problem (`application/problem+json`) with a stable `code`.
     Every response carries an `X-Request-Id` header: the request's own `X-Request-Id` when it is 1 to
     64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, otherwise a generated UUID.
+servers:
+  - url: http://localhost:{port}
+    description: Local compose stack (docs/demo.md)
+    variables:
+      port:
+        default: "8080"
+        description: Host port of the app (APP_PORT in compose.yaml)
 paths:
   /transactions:
     post:

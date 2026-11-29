@@ -2,12 +2,14 @@ services:
   app:
     build: .
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
-      DB_USERNAME: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-transactions}
+      DB_USERNAME: ${POSTGRES_USER:-transactions}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local-placeholder-password}
       PROVIDER_BASE_URL: http://provider:8080
+      # Only the Swagger UI origin below; without this variable the app answers no CORS request.
+      CORS_ALLOWED_ORIGINS: http://localhost:${SWAGGER_PORT:-8081}
     ports:
-      - "127.0.0.1:${APP_PORT:?set APP_PORT in .env}:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -28,11 +30,11 @@ services:
   postgres:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-transactions}
+      POSTGRES_USER: ${POSTGRES_USER:-transactions}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-placeholder-password}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:?set POSTGRES_PORT in .env}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -46,10 +48,30 @@ services:
     build: ./wiremock
     command: ["--disable-banner"]
     ports:
-      - "127.0.0.1:${PROVIDER_PORT:?set PROVIDER_PORT in .env}:8080"
+      - "127.0.0.1:${PROVIDER_PORT:-8089}:8080"
     # Healthy only with stubs loaded: without them WireMock answers 404 and every transaction is UNKNOWN.
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8080/__admin/mappings?limit=1' | grep -Eq '\"total\" *: *[1-9]'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Swagger UI for docs/openapi.yaml; "Try it out" calls the app from the browser (CORS above).
+  # The spec is copied with mode 0444 instead of bind-mounted: the nginx workers do not run as root, so
+  # a clone made with umask 027 (file mode 0640) would answer 403 for it.
+  swagger-ui:
+    build:
+      context: ./docs
+      dockerfile_inline: |
+        FROM swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5
+        RUN mkdir -m 0755 /spec
+        COPY --chmod=0444 openapi.yaml /spec/openapi.yaml
+    environment:
+      SWAGGER_JSON: /spec/openapi.yaml
+    ports:
+      - "127.0.0.1:${SWAGGER_PORT:-8081}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/openapi.yaml"]
       interval: 5s
       timeout: 3s
       retries: 10
