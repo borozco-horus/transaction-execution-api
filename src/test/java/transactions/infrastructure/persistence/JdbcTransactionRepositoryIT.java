@@ -18,6 +18,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import transactions.TestcontainersConfiguration;
 import transactions.application.TransactionFilter;
+import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
@@ -283,7 +284,7 @@ class JdbcTransactionRepositoryIT {
     var pending =
         Transaction.pending(
             UUID.randomUUID(),
-            accountId,
+            new AccountId(accountId),
             new TransactionOrder(type, new BigDecimal("10.00"), "MXN"),
             null,
             Instant.parse(createdAt));
@@ -296,7 +297,7 @@ class JdbcTransactionRepositoryIT {
     var row =
         Transaction.pending(
             id,
-            "account-1",
+            new AccountId("account-1"),
             new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
             null,
             Instant.parse(createdAt));
@@ -317,7 +318,7 @@ class JdbcTransactionRepositoryIT {
   private static Transaction pending(TransactionType type, String amount, String description) {
     return Transaction.pending(
         UUID.randomUUID(),
-        "account-1",
+        new AccountId("account-1"),
         new TransactionOrder(type, new BigDecimal(amount), "MXN"),
         description,
         CREATED_AT);

@@ -90,7 +90,7 @@ class TransactionQueryParametersTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"1,1", "2147483647,2147483647", "01,1", "007,7"})
+  @CsvSource({"1,1", "01,1", "007,7"})
   void acceptsAPage(String value, int expected) {
     assertThat(new TransactionQueryParameters(parameters("page", value)).page())
         .isEqualTo(expected);
@@ -101,6 +101,20 @@ class TransactionQueryParametersTest {
   void acceptsALimit(String value, int expected) {
     assertThat(new TransactionQueryParameters(parameters("limit", value)).limit())
         .isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"101,100", "501,", "2147483647,100"})
+  void rejectsAPageBeyondTheTenThousandthRow(String page, String limit) {
+    assertInvalid("page", pageAndLimit(page, limit));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"100,100", "500,"})
+  void acceptsAPageThatEndsAtTheTenThousandthRow(String page, String limit) {
+    var parameters = new TransactionQueryParameters(pageAndLimit(page, limit));
+
+    assertThat(parameters.page()).isEqualTo(Integer.parseInt(page));
   }
 
   @Test
@@ -225,6 +239,14 @@ class TransactionQueryParametersTest {
               assertThat(e.code()).isEqualTo("INVALID_QUERY_PARAMETER");
               assertThat(e.field()).isEqualTo(name);
             });
+  }
+
+  private static MultiValueMap<String, String> pageAndLimit(String page, String limit) {
+    var parameters = parameters("page", page);
+    if (limit != null) {
+      parameters.add("limit", limit);
+    }
+    return parameters;
   }
 
   private static MultiValueMap<String, String> parameters(String name, String value) {

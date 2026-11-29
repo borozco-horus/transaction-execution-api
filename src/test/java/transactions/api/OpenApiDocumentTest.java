@@ -25,6 +25,7 @@ import transactions.domain.TransactionViolation;
 class OpenApiDocumentTest {
 
   private static final String SCHEMAS = "#/components/schemas/";
+  private static final String BY_ID = "/transactions/{id}";
   private static final String JSON = "application/json";
   private static final String PROBLEM_JSON = "application/problem+json";
 
@@ -38,13 +39,16 @@ class OpenApiDocumentTest {
   }
 
   @Test
-  void declaresOpenApi31AndOnlyTheTransactionsPathWithGetAndPost() {
+  void declaresOpenApi31AndTheTransactionsPathsWithTheirOperations() {
     assertThat(document.get("openapi")).isEqualTo("3.1.0");
     var paths = asMap(document.get("paths"));
-    assertThat(paths.keySet()).containsExactly("/transactions");
+    assertThat(paths.keySet()).containsExactly("/transactions", BY_ID);
     assertThat(asMap(paths.get("/transactions")).keySet())
         .filteredOn(key -> Set.of("get", "post", "put", "patch", "delete").contains(key))
         .containsExactlyInAnyOrder("get", "post");
+    assertThat(asMap(paths.get(BY_ID)).keySet())
+        .filteredOn(key -> Set.of("get", "post", "put", "patch", "delete").contains(key))
+        .containsExactly("get");
   }
 
   @Test
@@ -64,6 +68,16 @@ class OpenApiDocumentTest {
     assertThat(responses("post").keySet())
         .containsExactlyInAnyOrder("201", "202", "400", "409", "415", "422", "500", "503");
     assertThat(responses("get").keySet()).containsExactlyInAnyOrder("200", "400", "500", "503");
+    assertThat(responses(BY_ID, "get").keySet())
+        .containsExactlyInAnyOrder("200", "400", "404", "500", "503");
+  }
+
+  @Test
+  void createdAndAcceptedResponsesDocumentTheLocationHeader() {
+    for (var status : List.of("201", "202")) {
+      var headers = asMap(resolveResponse(responses("post").get(status)).get("headers"));
+      assertThat(headers.keySet()).as(status).containsExactly("Location");
+    }
   }
 
   @Test
@@ -91,6 +105,10 @@ class OpenApiDocumentTest {
             "INVALID_QUERY_PARAMETER", "UNKNOWN_QUERY_PARAMETER", "MALFORMED_REQUEST");
     assertThat(codes("get", "500")).containsExactly("INTERNAL_ERROR");
     assertThat(codes("get", "503")).containsExactly("SERVICE_UNAVAILABLE");
+    assertThat(codes(BY_ID, "get", "400")).containsExactly("INVALID_TRANSACTION_ID");
+    assertThat(codes(BY_ID, "get", "404")).containsExactly("TRANSACTION_NOT_FOUND");
+    assertThat(codes(BY_ID, "get", "500")).containsExactly("INTERNAL_ERROR");
+    assertThat(codes(BY_ID, "get", "503")).containsExactly("SERVICE_UNAVAILABLE");
   }
 
   @Test
@@ -99,7 +117,9 @@ class OpenApiDocumentTest {
     documented.addAll(codes("post", "422"));
 
     var violations =
-        Arrays.stream(TransactionViolation.values()).map(Enum::name).collect(Collectors.toSet());
+        Arrays.stream(TransactionViolation.values())
+            .map(ApiExceptionHandler::codeFor)
+            .collect(Collectors.toSet());
     assertThat(documented).containsAll(violations);
   }
 
@@ -197,13 +217,13 @@ class OpenApiDocumentTest {
 
   @Test
   void successResponsesAreJsonAndProblemsAreProblemJson() {
-    for (var operation : List.of("post", "get")) {
-      responses(operation)
-          .forEach((status, response) -> {
-            var mediaTypes = asMap(resolveResponse(response).get("content")).keySet();
-            var expected = status.startsWith("2") ? JSON : PROBLEM_JSON;
-            assertThat(mediaTypes).as(operation + " " + status).containsExactly(expected);
-          });
+    var operations = List.of(responses("post"), responses("get"), responses(BY_ID, "get"));
+    for (var responses : operations) {
+      responses.forEach((status, response) -> {
+        var mediaTypes = asMap(resolveResponse(response).get("content")).keySet();
+        var expected = status.startsWith("2") ? JSON : PROBLEM_JSON;
+        assertThat(mediaTypes).as(status).containsExactly(expected);
+      });
     }
   }
 
@@ -213,7 +233,8 @@ class OpenApiDocumentTest {
         List.of(
             responses("post").get("201"),
             responses("post").get("202"),
-            responses("get").get("200"))) {
+            responses("get").get("200"),
+            responses(BY_ID, "get").get("200"))) {
       var media = asMap(asMap(resolveResponse(response).get("content")).get(JSON));
       assertThat(media.keySet()).containsAnyOf("example", "examples");
     }
@@ -223,11 +244,15 @@ class OpenApiDocumentTest {
   }
 
   private static Set<String> codes(String operation, String status) {
-    var content = asMap(resolveResponse(responses(operation).get(status)).get("content"));
+    return codes("/transactions", operation, status);
+  }
+
+  private static Set<String> codes(String path, String operation, String status) {
+    var content = asMap(resolveResponse(responses(path, operation).get(status)).get("content"));
     var schema = asMap(asMap(content.get(PROBLEM_JSON)).get("schema"));
     var codes = new TreeSet<String>();
     collectCodes(schema, codes);
-    assertThat(codes).as(operation + " " + status).isNotEmpty();
+    assertThat(codes).as(path + " " + operation + " " + status).isNotEmpty();
     return codes;
   }
 
@@ -250,11 +275,19 @@ class OpenApiDocumentTest {
   }
 
   private static Map<String, Object> operation(String name) {
-    return asMap(asMap(asMap(document.get("paths")).get("/transactions")).get(name));
+    return operation("/transactions", name);
+  }
+
+  private static Map<String, Object> operation(String path, String name) {
+    return asMap(asMap(asMap(document.get("paths")).get(path)).get(name));
   }
 
   private static Map<String, Map<String, Object>> responses(String operation) {
-    var responses = asMap(operation(operation).get("responses"));
+    return responses("/transactions", operation);
+  }
+
+  private static Map<String, Map<String, Object>> responses(String path, String operation) {
+    var responses = asMap(operation(path, operation).get("responses"));
     return responses.entrySet().stream()
         .collect(
             Collectors.toMap(

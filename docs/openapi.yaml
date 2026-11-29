@@ -7,6 +7,8 @@ info:
     outcome and exposes a query endpoint. Requirements: docs/specs/transaction-execution.md.
     Authentication and authorization are out of scope (known limitation).
     Every error is an RFC 9457 problem (`application/problem+json`) with a stable `code`.
+    Every response carries an `X-Request-Id` header: the request's own `X-Request-Id` when it is 1 to
+    64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, otherwise a generated UUID.
 paths:
   /transactions:
     post:
@@ -45,6 +47,11 @@ paths:
       responses:
         '201':
           description: The provider answered; the status is EXECUTED or REJECTED (spec D2).
+          headers:
+            Location:
+              description: Relative path of the stored transaction, `/transactions/{id}` (spec D12).
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -68,6 +75,11 @@ paths:
             The status is UNKNOWN or PENDING: the provider outcome is not known, or the final save
             failed (spec D2, D10). PENDING may still be in flight; a stale PENDING or an UNKNOWN
             needs manual reconciliation. Do not assume it failed.
+          headers:
+            Location:
+              description: Relative path of the stored transaction, `/transactions/{id}` (spec D12).
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -161,7 +173,11 @@ paths:
         - name: page
           in: query
           required: false
-          description: ASCII digits only; empty is invalid, leading zeros are allowed.
+          description: |
+            ASCII digits only; empty is invalid, leading zeros are allowed. `page` × `limit` must
+            not exceed 10,000 (spec D16), otherwise 400 INVALID_QUERY_PARAMETER with `field`
+            `page`; `limit` counts as 20 when absent. Reading further needs keyset pagination,
+            which is future work.
           schema:
             type: integer
             minimum: 1
@@ -203,9 +219,9 @@ paths:
                 hasNext: false
         '400':
           description: |
-            INVALID_QUERY_PARAMETER (invalid value or repeated parameter) and
-            UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name. MALFORMED_REQUEST is
-            an undecodable query string and has no `field` (spec D7).
+            INVALID_QUERY_PARAMETER (invalid value, repeated parameter or `page` × `limit` above
+            10,000) and UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name.
+            MALFORMED_REQUEST is an undecodable query string and has no `field` (spec D7).
           content:
             application/problem+json:
               schema:
@@ -218,6 +234,66 @@ paths:
                 $ref: '#/components/schemas/InternalErrorProblem'
         '503':
           description: The database is unavailable (spec D2, AC 44).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableProblem'
+  /transactions/{id}:
+    get:
+      operationId: getTransaction
+      summary: Get a stored transaction
+      description: |
+        Returns the same body as `POST /transactions` for a transaction in any status; a FAILED
+        one is also 200 here (spec D12). `id` must be the canonical UUID text, in either case.
+        Query parameters are ignored. No response carries `Retry-After`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+      responses:
+        '200':
+          description: The stored transaction, whatever its status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+              example:
+                id: 3f2b8c1e-9d4a-4c7e-8b61-0a5d2e7f9c34
+                accountId: acct-1001
+                type: CREDIT
+                amount: 1500.00
+                currency: MXN
+                description: Salary
+                status: EXECUTED
+                providerTransactionId: prov-8841
+                balanceAfter: 2500.00
+                createdAt: '2026-11-27T10:15:30.123456Z'
+                executedAt: '2026-11-27T10:15:31Z'
+                rejectionCode: null
+                rejectionMessage: null
+        '400':
+          description: The `id` is not a canonical UUID. No `field`; the value is not echoed (spec D12).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/TransactionIdProblem'
+        '404':
+          description: No transaction is stored for this `id`; the `id` is not echoed (spec D12).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/TransactionNotFoundProblem'
+        '500':
+          description: Unexpected error; no stack trace or internal message (spec D2, AC 44).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorProblem'
+        '503':
+          description: The database is unavailable (spec D2, D12).
           content:
             application/problem+json:
               schema:
@@ -424,13 +500,29 @@ components:
               format: uuid
               description: The FAILED transaction. Only for PROVIDER_NOT_REACHED (spec D2).
     ServiceUnavailableProblem:
-      description: GET 503.
+      description: GET 503 (list and by id).
       allOf:
         - $ref: '#/components/schemas/Problem'
         - type: object
           properties:
             code:
               enum: [SERVICE_UNAVAILABLE]
+    TransactionIdProblem:
+      description: GET by id 400.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [INVALID_TRANSACTION_ID]
+    TransactionNotFoundProblem:
+      description: GET by id 404.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            code:
+              enum: [TRANSACTION_NOT_FOUND]
     QueryProblem:
       description: GET 400.
       allOf:

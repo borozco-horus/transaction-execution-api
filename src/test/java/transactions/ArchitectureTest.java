@@ -1,6 +1,9 @@
 package transactions;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackages;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -13,6 +16,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import java.sql.SQLException;
 
 // A rule may match no classes only while the imported production code gives it nothing to check.
 // The exception ends by itself with the first class, method or field the rule applies to, and
@@ -148,10 +152,27 @@ class ArchitectureTest {
         noClasses()
             .that()
             .resideOutsideOfPackage(PERSISTENCE)
+            .and()
+            .doNotHaveFullyQualifiedName(EXCEPTION_HANDLER)
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("java.sql..", "org.springframework.jdbc.."),
         classes.that(resideOutsideOfPackages(PERSISTENCE)).isEmpty(),
+        classes);
+  }
+
+  // Spec D18: the handler reads the SQLState for the error log, and nothing else from JDBC.
+  @ArchTest
+  static void theExceptionHandlerUsesOnlySqlException(JavaClasses classes) {
+    check(
+        noClasses()
+            .that()
+            .haveFullyQualifiedName(EXCEPTION_HANDLER)
+            .should()
+            .dependOnClassesThat(
+                resideInAnyPackage("java.sql..", "org.springframework.jdbc..")
+                    .and(not(equivalentTo(SQLException.class)))),
+        classes.stream().noneMatch(javaClass -> javaClass.getName().equals(EXCEPTION_HANDLER)),
         classes);
   }
 

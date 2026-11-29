@@ -22,15 +22,19 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
 // No Testcontainers here: the DataSource points to a local port with nothing listening.
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DatabaseUnavailableApiIT {
 
@@ -113,9 +117,56 @@ class DatabaseUnavailableApiIT {
         .satisfies(event -> {
           assertThat(event.getThrowableProxy()).isNull();
           assertThat(event.getFormattedMessage())
-              .matches("Database unavailable: errorType=[a-zA-Z0-9_.$]+")
+              .matches(
+                  "Database unavailable: errorType=[a-zA-Z0-9_.$]+,"
+                      + " rootCauseType=[a-zA-Z0-9_.$]+, sqlState=08001")
               .doesNotContain("jdbc:", "localhost:" + CLOSED_PORT);
         });
+  }
+
+  // Spec D18 and AC 64: the id is on the logging event, and the configured pattern prints it.
+  @Test
+  void aLogLineWrittenDuringTheRequestCarriesTheRequestId(CapturedOutput output) throws Exception {
+    var request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+            .header("Content-Type", "application/json")
+            .header("X-Request-Id", "req-503.a")
+            .timeout(Duration.ofSeconds(10))
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    """
+                    {"accountId": "account-1", "type": "CREDIT", "amount": 1500.00,
+                     "currency": "MXN"}
+                    """))
+            .build();
+
+    var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+    assertThat(response.statusCode()).isEqualTo(503);
+    assertThat(response.headers().allValues("X-Request-Id")).containsExactly("req-503.a");
+    assertThat(logs.list)
+        .filteredOn(event -> event.getLevel() == Level.ERROR)
+        .singleElement()
+        .satisfies(
+            event -> assertThat(event.getMDCPropertyMap()).containsEntry("requestId", "req-503.a"));
+    assertThat(output.getOut()).containsPattern("\\[req-503\\.a\\] .*Database unavailable");
+  }
+
+  @Test
+  void healthReturns503WithoutDetailsWhenTheDatabaseIsDown() throws Exception {
+    var response =
+        HttpClient.newHttpClient()
+            .send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health"))
+                    .timeout(Duration.ofSeconds(10))
+                    .GET()
+                    .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+    assertThat(response.statusCode()).isEqualTo(503);
+    var body = new JsonMapper().readTree(response.body());
+    assertThat(body.propertyNames()).containsExactly("status");
+    assertThat(body.get("status").stringValue()).isEqualTo("DOWN");
   }
 
   private static int closedPort() {

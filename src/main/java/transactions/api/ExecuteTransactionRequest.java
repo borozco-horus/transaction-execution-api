@@ -4,13 +4,13 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
+import transactions.domain.AccountId;
 import transactions.domain.TransactionType;
 
 public record ExecuteTransactionRequest(
     String accountId, String type, BigDecimal amount, String currency, String description) {
 
-  // Column lengths of V1, counted in code points as PostgreSQL VARCHAR does.
-  static final int MAX_ACCOUNT_ID_LENGTH = 64;
+  // Column length of V1, counted in code points as PostgreSQL VARCHAR does.
   static final int MAX_DESCRIPTION_LENGTH = 255;
 
   // Spec D3: enum values match exactly; Jackson's enum reader would trim them first.
@@ -18,14 +18,16 @@ public record ExecuteTransactionRequest(
       Arrays.stream(TransactionType.values()).map(Enum::name).collect(Collectors.toSet());
 
   // Spec A3 and D3: required fields are checked here, before any business rule.
-  void requireFields() {
-    requireText(accountId, "accountId");
-    requireMaxLength(accountId, MAX_ACCOUNT_ID_LENGTH, "accountId");
+  AccountId requireFields() {
+    if (accountId == null) {
+      throw missing("accountId");
+    }
+    var validAccountId = new AccountId(accountId);
     if (type == null) {
       throw missing("type");
     }
     if (!TYPE_NAMES.contains(type)) {
-      throw new InvalidRequestException("INVALID_FIELD_VALUE", "type");
+      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, "type");
     }
     if (amount == null) {
       throw missing("amount");
@@ -35,6 +37,7 @@ public record ExecuteTransactionRequest(
       requireNoNul(description, "description");
       requireMaxLength(description, MAX_DESCRIPTION_LENGTH, "description");
     }
+    return validAccountId;
   }
 
   TransactionType transactionType() {
@@ -43,7 +46,7 @@ public record ExecuteTransactionRequest(
 
   private static void requireMaxLength(String value, int maxLength, String field) {
     if (value.codePointCount(0, value.length()) > maxLength) {
-      throw new InvalidRequestException("FIELD_TOO_LONG", field);
+      throw new InvalidRequestException(InvalidRequestException.FIELD_TOO_LONG, field);
     }
   }
 
@@ -60,11 +63,11 @@ public record ExecuteTransactionRequest(
   // Spec D3 and AC 39: PostgreSQL text cannot store U+0000.
   private static void requireNoNul(String value, String field) {
     if (value.indexOf('\u0000') >= 0) {
-      throw new InvalidRequestException("INVALID_FIELD_VALUE", field);
+      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, field);
     }
   }
 
   private static InvalidRequestException missing(String field) {
-    return new InvalidRequestException("MISSING_FIELD", field);
+    return new InvalidRequestException(InvalidRequestException.MISSING_FIELD, field);
   }
 }

@@ -12,7 +12,7 @@ Requires Docker with Compose v2. `docker compose up -d --build --wait` starts th
 | `postgres` | `POSTGRES_PORT` (5432) | PostgreSQL 18.7. Flyway applies the migrations when the app starts. |
 | `provider` | `PROVIDER_PORT` (8089) | WireMock 3.13.2 serving `POST /provider/v1/execute`. The image is built by [`wiremock/Dockerfile`](../wiremock/Dockerfile), which copies in [`wiremock/mappings`](../wiremock/mappings), so `--build` picks up changed stubs. |
 
-Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /transactions?limit=1`, so it also checks the database. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
+Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /actuator/health`, which includes the database check. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
 
 Stop with `docker compose down`, or `docker compose down -v` to also delete the database volume.
 
@@ -31,6 +31,9 @@ set -a && . ./.env && set +a
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JDBC connection |
 | `PROVIDER_BASE_URL` | Provider base URL. It is required, and the app does not start without a valid absolute http(s) URL. |
 | `TRANSACTIONS_PROVIDER_CONNECT_TIMEOUT`, `TRANSACTIONS_PROVIDER_RESPONSE_TIMEOUT` | Optional. Defaults are `2s` and `5s` (spec A6). |
+| `DB_STATEMENT_TIMEOUT`, `DB_SOCKET_TIMEOUT_SECONDS` | Optional database timeouts (spec D15). Defaults `2s` and `10`. The statement timeout is a duration in whole seconds that cancels a repository statement (500 on `GET`), and does not apply to Flyway. The socket timeout is in whole seconds, bounds a read on a connection that stopped answering, and applies to every connection, Flyway's included: a migration statement that runs longer than it fails start-up, so raise it for that deploy. |
+| `TRANSACTIONS_PROVIDER_MAX_CONCURRENT_CALLS` | Optional. Provider calls in flight; one more is rejected at once as `PROVIDER_NOT_REACHED`. Default `50`, at least 1 (spec D14). |
+| `TRANSACTIONS_PROVIDER_CIRCUITBREAKER_SLIDINGWINDOWSIZE`, `..._MINIMUMCALLS`, `..._FAILURERATETHRESHOLD`, `..._OPENDURATION`, `..._HALFOPENCALLS` | Optional circuit breaker (spec D14). Defaults `20`, `10`, `50` (percent), `10s`, `3`. Invalid values stop start-up. |
 
 ## Troubleshooting
 
@@ -54,7 +57,6 @@ On every pull request, CI runs the same `cp .env.example .env` and `docker compo
 
 The main limits are in the [README](../README.md#known-limits). These are the remaining ones:
 - The pool waits at most 2 s for a connection. With the database down, a request answers 503 within about 2 s. When the pool is exhausted, a request also fails after 2 s: with 503 before the PENDING insert, or with 202 PENDING if the final save gets no connection (spec D10). The pool size is Hikari's default and is not tuned.
-- The compose healthcheck uses `GET /transactions?limit=1`, because there is no health endpoint.
 - The image build skips tests, because they run in `verify.sh`. The CI smoke test checks three requests, not the full [demo](demo.md) sequence.
 - An undecodable query string is mapped to 400 through a Tomcat exception type. Changing the servlet container would turn it back into a 500.
 - The idempotency key scope is global, so a 409 deliberately reveals nothing about the other request.

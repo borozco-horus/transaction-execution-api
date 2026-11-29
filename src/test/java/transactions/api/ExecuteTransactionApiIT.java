@@ -43,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import transactions.TestcontainersConfiguration;
 import transactions.application.TransactionRepository;
+import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
@@ -629,7 +630,8 @@ class ExecuteTransactionApiIT {
           .filteredOn(event -> event.getLevel() == Level.ERROR)
           .extracting(ILoggingEvent::getFormattedMessage)
           .containsExactly(
-              "Unexpected error: errorType=org.springframework.dao.DataIntegrityViolationException");
+              "Unexpected error: errorType=org.springframework.dao.DataIntegrityViolationException,"
+                  + " rootCauseType=org.postgresql.util.PSQLException, sqlState=23514");
       assertThat(logs.list)
           .filteredOn(event -> event.getLevel() == Level.ERROR)
           .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
@@ -788,7 +790,7 @@ class ExecuteTransactionApiIT {
 
     assertThat(limits)
         .containsExactlyInAnyOrder(
-            Map.entry("account_id", ExecuteTransactionRequest.MAX_ACCOUNT_ID_LENGTH),
+            Map.entry("account_id", AccountId.MAX_LENGTH),
             Map.entry("description", ExecuteTransactionRequest.MAX_DESCRIPTION_LENGTH));
   }
 

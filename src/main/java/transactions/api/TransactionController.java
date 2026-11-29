@@ -1,11 +1,15 @@
 package transactions.api;
 
+import java.net.URI;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -24,6 +28,10 @@ class TransactionController {
   private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
   private static final String INVALID_IDEMPOTENCY_KEY = "INVALID_IDEMPOTENCY_KEY";
   private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 64;
+  // UUID.fromString accepts "1-1-1-1-1", so the canonical 8-4-4-4-12 form is checked first.
+  private static final Pattern CANONICAL_UUID =
+      Pattern.compile(
+          "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
   private final ExecuteTransaction executeTransaction;
   private final QueryTransactions queryTransactions;
@@ -41,18 +49,29 @@ class TransactionController {
     return TransactionPageResponse.from(page, query.page(), query.limit());
   }
 
+  @GetMapping("/{id}")
+  ResponseEntity<Object> get(@PathVariable String id) {
+    if (!CANONICAL_UUID.matcher(id).matches()) {
+      throw new InvalidRequestException("INVALID_TRANSACTION_ID", null);
+    }
+    return queryTransactions
+        .findById(UUID.fromString(id))
+        .<ResponseEntity<Object>>map(found -> ResponseEntity.ok(TransactionResponse.from(found)))
+        .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(transactionNotFound()));
+  }
+
   @PostMapping
   ResponseEntity<Object> execute(
       @RequestBody(required = false) ExecuteTransactionRequest request,
       @RequestHeader HttpHeaders headers) {
     if (request == null) {
-      throw new InvalidRequestException("MALFORMED_REQUEST", null);
+      throw new InvalidRequestException(InvalidRequestException.MALFORMED_REQUEST, null);
     }
-    request.requireFields();
+    var accountId = request.requireFields();
     var idempotencyKey = idempotencyKey(headers);
     var transaction =
         executeTransaction.execute(
-            request.accountId(),
+            accountId,
             request.transactionType(),
             request.amount(),
             request.currency(),
@@ -62,7 +81,9 @@ class TransactionController {
     if (transaction.status() == TransactionStatus.FAILED) {
       return ResponseEntity.status(status).body(providerNotReached(transaction, status));
     }
-    return ResponseEntity.status(status).body(TransactionResponse.from(transaction));
+    return ResponseEntity.status(status)
+        .location(URI.create("/transactions/" + transaction.id()))
+        .body(TransactionResponse.from(transaction));
   }
 
   // Raw field values are read because @RequestHeader String joins repeated fields with commas,
@@ -94,6 +115,14 @@ class TransactionController {
     problem.setTitle("Provider not reached");
     problem.setProperty("code", "PROVIDER_NOT_REACHED");
     problem.setProperty("transactionId", transaction.id());
+    return problem;
+  }
+
+  private static ProblemDetail transactionNotFound() {
+    var problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "The transaction was not found.");
+    problem.setTitle("Transaction not found");
+    problem.setProperty("code", "TRANSACTION_NOT_FOUND");
     return problem;
   }
 

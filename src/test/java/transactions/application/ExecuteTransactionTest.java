@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
+import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
@@ -58,8 +59,9 @@ class ExecuteTransactionTest {
   })
   void invalidOrderStoresNothingAndDoesNotCallTheProvider(
       TransactionType type, BigDecimal amount, String currency) {
-    assertThatThrownBy(
-            () -> executeTransaction.execute("account-1", type, amount, currency, null, null))
+    assertThatThrownBy(() ->
+            executeTransaction.execute(
+                new AccountId("account-1"), type, amount, currency, null, null))
         .isInstanceOf(TransactionViolationException.class);
 
     assertThat(provider.requests()).isEmpty();
@@ -69,7 +71,12 @@ class ExecuteTransactionTest {
   @Test
   void storesPendingTransactionBeforeCallingTheProviderOnce() {
     executeTransaction.execute(
-        "account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", "salary", null);
+        new AccountId("account-1"),
+        TransactionType.CREDIT,
+        new BigDecimal("1500"),
+        "MXN",
+        "salary",
+        null);
 
     assertThat(provider.requests()).hasSize(1);
     Transaction sent = provider.requests().getFirst();
@@ -287,7 +294,12 @@ class ExecuteTransactionTest {
 
     var result =
         useCase.execute(
-            "account-1", TransactionType.CREDIT, new BigDecimal("1500"), "MXN", null, null);
+            new AccountId("account-1"),
+            TransactionType.CREDIT,
+            new BigDecimal("1500"),
+            "MXN",
+            null,
+            null);
 
     var createdAt = Instant.parse("2026-11-27T10:15:30.123456Z");
     var executedAt = Instant.parse("2026-11-27T10:15:31.654321Z");
@@ -388,8 +400,9 @@ class ExecuteTransactionTest {
       String description) {
     var first = executeKeyed("key-1", "1500.00", "salary");
 
-    assertThatThrownBy(
-            () -> executeTransaction.execute(accountId, type, amount, "MXN", description, "key-1"))
+    assertThatThrownBy(() ->
+            executeTransaction.execute(
+                new AccountId(accountId), type, amount, "MXN", description, "key-1"))
         .isInstanceOf(IdempotencyKeyReusedException.class);
 
     assertThat(provider.requests()).hasSize(1);
@@ -421,7 +434,12 @@ class ExecuteTransactionTest {
 
   private Transaction executeKeyed(String key, String amount, String description) {
     return executeTransaction.execute(
-        "account-1", TransactionType.CREDIT, new BigDecimal(amount), "MXN", description, key);
+        new AccountId("account-1"),
+        TransactionType.CREDIT,
+        new BigDecimal(amount),
+        "MXN",
+        description,
+        key);
   }
 
   private static Logger useCaseLogger() {
@@ -430,7 +448,12 @@ class ExecuteTransactionTest {
 
   private Transaction executeCredit() {
     return executeTransaction.execute(
-        "account-1", TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN", null, null);
+        new AccountId("account-1"),
+        TransactionType.CREDIT,
+        new BigDecimal("1500.00"),
+        "MXN",
+        null,
+        null);
   }
 
   private static void assertNoProviderValues(Transaction result) {

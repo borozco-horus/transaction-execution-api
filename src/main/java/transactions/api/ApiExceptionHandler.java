@@ -1,5 +1,11 @@
 package transactions.api;
 
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,13 +29,23 @@ class ApiExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
   private static final int MAX_FIELD_LENGTH = 64;
+  // Spec D13: the accountId violations are request errors that keep the codes of the JSON-shape
+  // checks; every other violation is its own code.
+  private static final Map<TransactionViolation, String> ACCOUNT_ID_CODES =
+      Map.of(
+          TransactionViolation.BLANK_ACCOUNT_ID, InvalidRequestException.MISSING_FIELD,
+          TransactionViolation.ACCOUNT_ID_TOO_LONG, InvalidRequestException.FIELD_TOO_LONG,
+          TransactionViolation.INVALID_ACCOUNT_ID, InvalidRequestException.INVALID_FIELD_VALUE);
 
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
+    if (ACCOUNT_ID_CODES.containsKey(e.violation())) {
+      return badRequest(codeFor(e.violation()), "accountId");
+    }
     var status = statusFor(e.violation());
     var problem = ProblemDetail.forStatusAndDetail(status, detailFor(e.violation()));
     problem.setTitle("Invalid transaction");
-    problem.setProperty("code", e.violation().name());
+    problem.setProperty("code", codeFor(e.violation()));
     return ResponseEntity.status(status).body(problem);
   }
 
@@ -56,8 +72,8 @@ class ApiExceptionHandler {
       case UnrecognizedPropertyException unknown ->
           badRequest("UNKNOWN_FIELD", unknown.getPropertyName());
       case DatabindException databind when fieldOf(databind) != null ->
-          badRequest("INVALID_FIELD_VALUE", fieldOf(databind));
-      case null, default -> badRequest("MALFORMED_REQUEST", null);
+          badRequest(InvalidRequestException.INVALID_FIELD_VALUE, fieldOf(databind));
+      case null, default -> badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
     };
   }
 
@@ -65,7 +81,7 @@ class ApiExceptionHandler {
   // handles database errors after the PENDING insert, so this one happened before any id existed.
   @ExceptionHandler(DataAccessResourceFailureException.class)
   ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
-    log.error("Database unavailable: errorType={}", e.getClass().getName());
+    log.error("Database unavailable: {}", describe(e));
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable.");
@@ -90,11 +106,12 @@ class ApiExceptionHandler {
   // dropped.
   @ExceptionHandler(InvalidParameterException.class)
   ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
-    return badRequest("MALFORMED_REQUEST", null);
+    return badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
   }
 
-  // Spec D10 and AC 44: only the exception type is logged. Messages from the database or the
-  // driver can echo row values such as accountId, so neither the message nor the trace is kept.
+  // Spec D10, D18 and AC 44: only the exception type, the root cause type and the SQLState are
+  // logged. Messages from the database or the driver can echo row values such as accountId, so
+  // neither the message nor the trace is kept.
   @ExceptionHandler(Exception.class)
   ResponseEntity<Object> unexpected(Exception e) {
     // Spring's own errors (404, 405, ...) keep their status, headers and body.
@@ -103,13 +120,39 @@ class ApiExceptionHandler {
           .headers(spring.getHeaders())
           .body(spring.getBody());
     }
-    log.error("Unexpected error: errorType={}", e.getClass().getName());
+    log.error("Unexpected error: {}", describe(e));
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
     problem.setTitle("Internal error");
     problem.setProperty("code", "INTERNAL_ERROR");
     return ResponseEntity.internalServerError().body(problem);
+  }
+
+  // Spec D18: types and the SQLState only, never a message, a trace or a value.
+  private static String describe(Throwable error) {
+    var chain = causeChain(error);
+    var sqlState =
+        chain.stream()
+            .filter(SQLException.class::isInstance)
+            .map(cause -> ((SQLException) cause).getSQLState())
+            .findFirst()
+            .orElse(null);
+    return "errorType=%s, rootCauseType=%s, sqlState=%s"
+        .formatted(
+            error.getClass().getName(),
+            chain.getLast().getClass().getName(),
+            sqlState == null ? "-" : sqlState);
+  }
+
+  // A cause cycle ends the chain at the first repeated throwable.
+  private static List<Throwable> causeChain(Throwable error) {
+    var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+    var chain = new ArrayList<Throwable>();
+    for (var cause = error; cause != null && seen.add(cause); cause = cause.getCause()) {
+      chain.add(cause);
+    }
+    return chain;
   }
 
   private static String fieldOf(DatabindException e) {
@@ -135,12 +178,18 @@ class ApiExceptionHandler {
         : field.substring(0, field.offsetByCodePoints(0, MAX_FIELD_LENGTH));
   }
 
+  static String codeFor(TransactionViolation violation) {
+    return ACCOUNT_ID_CODES.getOrDefault(violation, violation.name());
+  }
+
   // Spec D3: 422 only for business rules R5 to R7; scale and range are request errors.
   private static HttpStatus statusFor(TransactionViolation violation) {
     return switch (violation) {
       case AMOUNT_TOO_LOW, DEBIT_LIMIT_EXCEEDED, UNSUPPORTED_CURRENCY ->
           HttpStatus.UNPROCESSABLE_CONTENT;
       case INVALID_AMOUNT_SCALE, AMOUNT_OUT_OF_RANGE -> HttpStatus.BAD_REQUEST;
+      case BLANK_ACCOUNT_ID, ACCOUNT_ID_TOO_LONG, INVALID_ACCOUNT_ID ->
+          throw new IllegalArgumentException(violation.name());
     };
   }
 
@@ -151,6 +200,8 @@ class ApiExceptionHandler {
       case UNSUPPORTED_CURRENCY -> "Only MXN is accepted.";
       case INVALID_AMOUNT_SCALE -> "amount must have at most 2 decimal places.";
       case AMOUNT_OUT_OF_RANGE -> "amount is outside the supported range.";
+      case BLANK_ACCOUNT_ID, ACCOUNT_ID_TOO_LONG, INVALID_ACCOUNT_ID ->
+          throw new IllegalArgumentException(violation.name());
     };
   }
 }

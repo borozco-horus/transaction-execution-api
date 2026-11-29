@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
@@ -81,7 +82,7 @@ class QueryTransactionsTest {
         .mapToObj(i ->
             Transaction.pending(
                 new UUID(0L, i),
-                "account-1",
+                new AccountId("account-1"),
                 new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
                 null,
                 Instant.parse("2026-11-27T10:00:00Z")))

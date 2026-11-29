@@ -20,10 +20,10 @@ public record Transaction(
     String rejectionMessage) {
 
   public static Transaction pending(
-      UUID id, String accountId, TransactionOrder order, String description, Instant createdAt) {
+      UUID id, AccountId accountId, TransactionOrder order, String description, Instant createdAt) {
     return new Transaction(
         id,
-        accountId,
+        accountId.value(),
         order.type(),
         order.amount(),
         order.currency(),

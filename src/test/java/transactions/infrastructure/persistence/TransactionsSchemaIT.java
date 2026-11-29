@@ -203,7 +203,11 @@ class TransactionsSchemaIT {
             "CREATE INDEX transactions_account_created_idx ON public.transactions USING btree"
                 + " (account_id, created_at DESC, id DESC)",
             "CREATE INDEX transactions_created_idx ON public.transactions USING btree"
-                + " (created_at DESC, id DESC)");
+                + " (created_at DESC, id DESC)",
+            "CREATE INDEX transactions_reconciliation_idx ON public.transactions USING btree"
+                + " (created_at DESC, id DESC)"
+                + " WHERE ((status)::text = ANY ((ARRAY['UNKNOWN'::character varying,"
+                + " 'PENDING'::character varying])::text[]))");
   }
 
   @Test
