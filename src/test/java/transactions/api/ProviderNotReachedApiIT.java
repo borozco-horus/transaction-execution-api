@@ -77,6 +77,8 @@ class ProviderNotReachedApiIT {
     var body = json.readTree(response.body());
     assertThat(body.get("status").intValue()).isEqualTo(503);
     assertThat(body.get("code").stringValue()).isEqualTo("PROVIDER_NOT_REACHED");
+    assertThat(response.headers().firstValue("Location")).isEmpty();
+    assertThat(response.headers().firstValue("Retry-After")).isEmpty();
     var id = UUID.fromString(body.get("transactionId").stringValue());
     assertThat(repository.findById(id))
         .hasValueSatisfying(
