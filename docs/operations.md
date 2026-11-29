@@ -4,7 +4,7 @@ How the Docker Compose stack and the local run are set up, what they were tested
 
 ## Compose services
 
-Requires Docker with Compose v2. `docker compose up -d --build --wait` starts three services, with every port bound to `127.0.0.1` (host ports are set in `.env`):
+Requires Docker with Compose v2. `docker compose up -d --build --wait` starts three services, with every port bound to `127.0.0.1`. It needs no `.env`: every variable in [`compose.yaml`](../compose.yaml) has a default equal to its value in [`.env.example`](../.env.example). A `.env` is only for overrides, for example `APP_PORT=18080`:
 
 | Service | Host port | What it is |
 |---|---|---|
@@ -18,9 +18,10 @@ Stop with `docker compose down`, or `docker compose down -v` to also delete the 
 
 ## Local run (app on the JVM)
 
-Requires JDK 25. Start the database and the provider mock with Compose, then run the app with the variables from `.env`:
+Requires JDK 25. The app itself has no defaults for the database or the provider, so the local run needs the variables from `.env.example`. Start the database and the provider mock with Compose, then run the app with them:
 
 ```sh
+cp .env.example .env
 docker compose up -d --wait postgres provider
 set -a && . ./.env && set +a
 ./mvnw spring-boot:run
@@ -37,8 +38,8 @@ set -a && . ./.env && set +a
 
 ## Troubleshooting
 
-- **Missing configuration.** `docker compose` stops before creating any container if `.env` is missing or a key is empty, and it names the key (`required variable APP_PORT is missing a value`).
-- **Port conflicts.** If a host port is taken, `up` fails with `Bind for 127.0.0.1:8080 failed: port is already allocated`. Pick free ports in `.env`, for example `APP_PORT=18080` and `PROVIDER_PORT=18089`, run `docker compose up -d --wait` again and use those ports in the curl commands. For the local run, also change the port in `DB_URL` when you change `POSTGRES_PORT`, and in `PROVIDER_BASE_URL` when you change `PROVIDER_PORT`.
+- **Overrides.** Compose reads `.env` from the project directory when it exists, and a variable set in the shell wins over it. A key that is present but empty in `.env` (`APP_PORT=`) also falls back to the default, because the defaults use `${VAR:-value}`.
+- **Port conflicts.** If a host port is taken, `up` fails with `Bind for 127.0.0.1:8080 failed: port is already allocated`. Set free ports in `.env`, for example `APP_PORT=18080` and `PROVIDER_PORT=18089`, run `docker compose up -d --wait` again and use those ports in the curl commands. For the local run, also change the port in `DB_URL` when you change `POSTGRES_PORT`, and in `PROVIDER_BASE_URL` when you change `PROVIDER_PORT`.
 
 ## Tested environments and resource limits
 
@@ -51,7 +52,7 @@ Tested on 2026-11-28 on Linux amd64 with Docker 29.9.2 and Compose v5.6.1:
 - A clone made with `umask 027`.
 - `docker compose restart app`, and stopping and starting `postgres` while the app runs (503 while it is down, then 2xx with no manual step).
 
-On every pull request, CI runs the same `cp .env.example .env` and `docker compose up -d --build --wait` on `ubuntu-latest` (x86-64) and `ubuntu-24.04-arm` (arm64). It then checks a 201 `EXECUTED`, a 201 `REJECTED` and a 200 query. No macOS or Windows host was tested.
+On every pull request, CI runs `docker compose up -d --build --wait` from the checkout, without a `.env`, on `ubuntu-latest` (x86-64) and `ubuntu-24.04-arm` (arm64). It then checks a 201 `EXECUTED`, a 201 `REJECTED` and a 200 query. No macOS or Windows host was tested.
 
 ## Further limits
 

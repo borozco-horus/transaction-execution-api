@@ -2,12 +2,12 @@ services:
   app:
     build: .
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
-      DB_USERNAME: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-transactions}
+      DB_USERNAME: ${POSTGRES_USER:-transactions}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local-placeholder-password}
       PROVIDER_BASE_URL: http://provider:8080
     ports:
-      - "127.0.0.1:${APP_PORT:?set APP_PORT in .env}:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -28,11 +28,11 @@ services:
   postgres:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-transactions}
+      POSTGRES_USER: ${POSTGRES_USER:-transactions}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-placeholder-password}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:?set POSTGRES_PORT in .env}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -46,7 +46,7 @@ services:
     build: ./wiremock
     command: ["--disable-banner"]
     ports:
-      - "127.0.0.1:${PROVIDER_PORT:?set PROVIDER_PORT in .env}:8080"
+      - "127.0.0.1:${PROVIDER_PORT:-8089}:8080"
     # Healthy only with stubs loaded: without them WireMock answers 404 and every transaction is UNKNOWN.
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8080/__admin/mappings?limit=1' | grep -Eq '\"total\" *: *[1-9]'"]
