@@ -33,6 +33,13 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 ## Verification
 `src/test/java/transactions/ArchitectureTest.java` (ArchUnit, production classes only) enforces the layer dependencies above, no `@Transactional` in `application`, `java.sql` and `org.springframework.jdbc` used only in `infrastructure.persistence`, Tomcat and Catalina classes used only by `api.ApiExceptionHandler`, and no `double`/`float`/`Double`/`Float` fields. `productionClassesResideInKnownLayers` requires every production class other than the main class to be in `domain`, `application`, `infrastructure` or `api`, so a misspelled package (in code or in a rule) fails as soon as a class exists. The Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule. "Ports only for provider and repository" is enforced by review only. The match between the Flyway schema and the adapter's SQL is tested by integration tests against real PostgreSQL (Testcontainers).
 
+### Test layers
+- Unit tests cover the domain rules, the use cases (with an in-memory repository and a recording provider), the request hash, query parameter parsing and the OpenAPI document (`OpenApiDocumentTest` checks it against the code).
+- ArchUnit tests enforce the layer rules above.
+- Integration tests cover HTTP end to end against real PostgreSQL and WireMock. They include provider timeouts, dropped connections and redirects, ten concurrent requests with one idempotency key, and a database that is down.
+
+`scripts/verify.sh` runs the Spotless check, the unit and architecture tests (Surefire) and the integration tests (Failsafe). Docker is required: the integration tests start PostgreSQL 18.7 with Testcontainers and the provider with an in-process WireMock. It fails if any test is skipped or if a required suite runs zero tests. CI runs it on every pull request and on pushes to `main`. On pull requests CI also runs the compose smoke test on x86-64 and arm64 ([operations](operations.md#tested-environments-and-resource-limits)) and `scripts/check-migrations.sh`, which fails if a migration that already exists on `main` was changed.
+
 ### Empty-rule exceptions
 Each rule may match nothing only while the production code gives it nothing to check (for example, no class in `domain` yet). The test computes this on every run, so the exception ends by itself with the first class, method or field the rule applies to; nothing has to be removed by hand.
 
