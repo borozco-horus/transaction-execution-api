@@ -1,25 +1,37 @@
 # Live demo with Swagger UI
 
-A script for showing the API in about ten minutes. Every result below was checked on 2026-11-29 against a fresh `docker compose up -d --build --wait` (no `.env`, default ports), with the same bodies sent by curl with Swagger UI's `Origin` header. Ids, provider ids and timestamps vary between runs.
+Eight steps, about ten minutes. Every result below was checked on 2026-11-29 on a fresh stack. Ids and timestamps change on every run.
 
-## Before the demo
+## Before you start
 
-- [ ] Start the stack 5 minutes early: `docker compose up -d --build --wait`.
-- [ ] Need an empty database (for example, a second run of the demo, because the keys below are already used)? Reset with `docker compose down -v`, then start again.
-- [ ] Warm it up with one request: in Swagger UI, `GET /transactions` with `limit` 1 → 200 `{"items":[],...}` on an empty database.
-- [ ] Have open: Swagger UI at http://localhost:8081 (use `localhost`: CORS allows only that origin) and a terminal in the repository for the proof commands.
+1. Start the stack 5 minutes early:
+   ```sh
+   docker compose up -d --build --wait
+   ```
+2. Not the first run? Start from an empty database, because the keys used below can only be used once:
+   ```sh
+   docker compose down -v
+   docker compose up -d --build --wait
+   ```
+3. Open http://localhost:8081 (type `localhost`, not `127.0.0.1`) and a terminal in the repository.
+4. Warm up: open **GET /transactions**, click **Try it out**, then **Execute**. You should see code 200.
 
-In Swagger UI, open an operation, click **Try it out**, paste the body, set `Idempotency-Key` when the step gives one, and click **Execute**.
+## How to run a step
 
-## Proof commands
+Open the operation, click **Try it out**, replace the whole body with the one in the step, click **Execute**, and read **Server response**.
 
-**P1, latest rows:**
+- Fields come filled in (`limit` is 20). Replace the value; do not type after it.
+- Swagger UI shows amounts as `1500` and `5500`. The API really sends `1500.00` and `5500.00`.
+
+## Two checks from the terminal
+
+**Stored rows** shows what is in the database:
 
 ```sh
 docker compose exec postgres psql -U transactions -d transactions -c "SELECT id, status, provider_transaction_id, idempotency_key FROM transactions ORDER BY created_at DESC LIMIT 5;"
 ```
 
-**P2, provider calls** (WireMock request journal; it restarts at 0 when the provider container restarts):
+**Provider calls** counts the requests the provider received:
 
 ```sh
 curl -s -X POST localhost:8089/__admin/requests/count -d '{"method": "POST", "url": "/provider/v1/execute"}'
@@ -27,62 +39,108 @@ curl -s -X POST localhost:8089/__admin/requests/count -d '{"method": "POST", "ur
 
 ## Steps
 
-**1. CREDIT executed:** `POST /transactions`.
-`{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN", "description": "Transferencia recibida"}`
-Expected: 201, `"status":"EXECUTED"`, a `providerTransactionId` such as `txn-t3vodki0cz6d`, `"balanceAfter":5500.00`.
-What this shows: validate, store `PENDING`, call the provider once, store the outcome with the provider's balance.
+All bodies go in **POST /transactions** unless the step says otherwise.
 
-**2. DEBIT executed:** `POST /transactions`.
-`{"accountId": "acc-123456", "type": "DEBIT", "amount": 250.00, "currency": "MXN", "description": "Pago de servicios"}`
-Expected: 201, `"status":"EXECUTED"`.
-What this shows: the same flow for a DEBIT under the 10,000.00 limit.
+### 1. A credit is executed
 
-**3. DEBIT over 10,000.00:** `POST /transactions`.
-`{"accountId": "acc-123456", "type": "DEBIT", "amount": 10000.01, "currency": "MXN"}`
-Expected: 422 `{"detail":"A DEBIT amount must not exceed 10000.00.",...,"code":"DEBIT_LIMIT_EXCEEDED"}`.
-Then P1 shows only the 2 rows of steps 1 and 2, and P2 shows `"count" : 2`.
-What this shows: the rules run before the provider: no row, no provider call.
+```json
+{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN", "description": "Transferencia recibida"}
+```
 
-**4. Rejected by the provider:** `POST /transactions`.
-`{"accountId": "acc-rejected", "type": "DEBIT", "amount": 250.00, "currency": "MXN"}`
-Expected: 201, `"status":"REJECTED"`, `"rejectionCode":"INSUFFICIENT_FUNDS"`.
-What this shows: a provider rejection is a stored outcome, not an API error.
+You should see code 201 with status `EXECUTED`, a `providerTransactionId` and `balanceAfter` 5500.
+**Why it matters:** the transaction is saved, sent to the provider once, and saved again with the provider's answer.
 
-**5. Provider too slow:** `POST /transactions`.
-`{"accountId": "acc-slow", "type": "CREDIT", "amount": 100.00, "currency": "MXN"}`
-Expected: 202 after about 5 s, `"status":"UNKNOWN"`. Copy the `id`, then `GET /transactions/{id}` with it → 200 with the same `UNKNOWN` transaction.
-What this shows: after the 5 s response timeout the outcome is uncertain, so it is `UNKNOWN`, never `FAILED`, and it is not retried.
+### 2. A debit is executed
 
-**6. Idempotent replay:** `POST /transactions` with `Idempotency-Key` `demo-order-1`.
-`{"accountId": "acc-123456", "type": "DEBIT", "amount": 75.00, "currency": "MXN"}`
-Expected: 201 `EXECUTED`. P2 shows `"count" : 5`. Execute the same request again: 201 with the same `id` and `providerTransactionId`, and P2 still shows `"count" : 5`.
-Then change `amount` to `80.00`, same key: 409 `{"detail":"The Idempotency-Key was already used with a different request.",...,"code":"IDEMPOTENCY_KEY_REUSED"}`, and P2 is unchanged.
-What this shows: a retried request with a key is answered from the database, without a second provider call.
+```json
+{"accountId": "acc-123456", "type": "DEBIT", "amount": 250.00, "currency": "MXN", "description": "Pago de servicios"}
+```
 
-**7. Query with filters:** `GET /transactions` with `accountId` `acc-123456`, `status` `EXECUTED`, `type` `DEBIT`, `limit` 5.
-Expected: 200 with the 75.00 and 250.00 DEBITs, newest first, `"page":1,"limit":5,"hasNext":false`.
-What this shows: filters combine with AND, offset pagination without a total count.
+You should see code 201 with status `EXECUTED`.
 
-**8. Provider down, then a safe re-attempt.** In the terminal: `docker compose stop provider`. Then `POST /transactions` with `Idempotency-Key` `demo-retry-1`:
-`{"accountId": "acc-123456", "type": "CREDIT", "amount": 300.00, "currency": "MXN", "description": "Reintento seguro"}`
-Expected: 503 after about 2 s (connect timeout) `{"detail":"The provider was not reached; the transaction was not executed.",...,"code":"PROVIDER_NOT_REACHED","transactionId":"…"}`.
-Then `docker compose start provider`, wait until `docker compose ps provider` shows `healthy`, and execute the same request again: 201 `EXECUTED` with `id` equal to that `transactionId`. P1 shows that row `EXECUTED` with key `demo-retry-1`.
-What this shows: `FAILED` means nothing was sent, so a replay with the same key may re-attempt it under the same id.
+### 3. A debit over the 10,000.00 limit is refused
 
-## Provider mock accounts
+```json
+{"accountId": "acc-123456", "type": "DEBIT", "amount": 10000.01, "currency": "MXN"}
+```
 
-The provider mock ([`wiremock/mappings`](../wiremock/mappings)) chooses its answer by `accountId`:
+You should see code 422: "A DEBIT amount must not exceed 10000.00."
+Now run both terminal checks: **Stored rows** shows only the 2 rows from steps 1 and 2, and **Provider calls** shows `"count" : 2`.
+**Why it matters:** the rules run first. A refused request is not saved and never reaches the provider.
 
-| `accountId` | Provider answer | API result |
+### 4. The provider rejects a transaction
+
+```json
+{"accountId": "acc-rejected", "type": "DEBIT", "amount": 250.00, "currency": "MXN"}
+```
+
+You should see code 201 with status `REJECTED` and rejection code `INSUFFICIENT_FUNDS`.
+**Why it matters:** a rejection by the provider is a saved result, not an error of the API.
+
+### 5. The provider is too slow
+
+```json
+{"accountId": "acc-slow", "type": "CREDIT", "amount": 100.00, "currency": "MXN"}
+```
+
+The page waits about 5 seconds, then shows code 202 with status `UNKNOWN`. Copy the `id`, open **GET /transactions/{id}**, paste it and execute: code 200 with the same transaction.
+**Why it matters:** after the timeout nobody knows if the provider executed it, so it is `UNKNOWN`, not failed, and it is never sent twice.
+
+### 6. The same request sent twice runs once
+
+Type `demo-order-1` in the **Idempotency-Key** field, then use this body:
+
+```json
+{"accountId": "acc-123456", "type": "DEBIT", "amount": 75.00, "currency": "MXN"}
+```
+
+You should see code 201 with status `EXECUTED`. **Provider calls** shows `"count" : 5`.
+Click **Execute** again: the same `id` comes back (only the `x-request-id` header changes) and the count is still 5.
+Change the amount to `80.00` and execute: code 409, "The Idempotency-Key was already used with a different request."
+**Why it matters:** a client can retry safely. The answer comes from the database, without a second provider call.
+
+### 7. Search with filters
+
+Open **GET /transactions** and set `accountId` to `acc-123456`, `status` to `EXECUTED`, `type` to `DEBIT` and `limit` to `5`.
+You should see code 200 with two debits, 75 first and then 250 (newest first).
+
+### 8. The provider is down, then the request is retried safely
+
+Stop the provider:
+
+```sh
+docker compose stop provider
+```
+
+Type `demo-retry-1` in **Idempotency-Key** and use this body:
+
+```json
+{"accountId": "acc-123456", "type": "CREDIT", "amount": 300.00, "currency": "MXN", "description": "Reintento seguro"}
+```
+
+After about 2 seconds you should see code 503, "The provider was not reached; the transaction was not executed.", with a `transactionId`.
+Start the provider again (the command returns when it is ready):
+
+```sh
+docker compose up -d --wait provider
+```
+
+Click **Execute** again: code 201 with status `EXECUTED`, and its `id` is that same `transactionId`. **Stored rows** shows it with the key `demo-retry-1`. **Provider calls** shows `"count" : 1`, because the count starts again when the provider restarts.
+**Why it matters:** nothing was sent the first time, so sending the same request again cannot execute it twice.
+
+## Test accounts
+
+The simulated provider answers by `accountId`:
+
+| `accountId` | What the provider does | Result |
 |---|---|---|
-| `acc-rejected` | 422 `REJECTED` / `INSUFFICIENT_FUNDS` | 201 `REJECTED` |
-| `acc-slow` | 200 `APPROVED` after 7 s (the response timeout is 5 s) | 202 `UNKNOWN` |
-| `acc-error` | 500 with a non-JSON body | 202 `UNKNOWN` |
-| any other | 200 `APPROVED`, random `txn-…` id, `balance` 5500.00 | 201 `EXECUTED` |
+| `acc-rejected` | Rejects it (insufficient funds) | 201 `REJECTED` |
+| `acc-slow` | Answers after 7 seconds (the limit is 5) | 202 `UNKNOWN` |
+| `acc-error` | Fails with an error 500 | 202 `UNKNOWN` |
+| any other | Approves it, balance 5500.00 | 201 `EXECUTED` |
 
 ## Without Swagger UI
 
 ```sh
-curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-  -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"}'
+curl -s -X POST localhost:8080/transactions -H 'Content-Type: application/json' -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"}'
 ```
