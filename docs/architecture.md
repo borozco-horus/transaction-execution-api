@@ -8,10 +8,10 @@ Base package and groupId are `transactions`; no reverse-domain prefix because th
 
 | Layer | Contains | May depend on |
 |---|---|---|
-| `domain` | Transaction model, status, type, amount scale and normalization (A1), money rules (R5 to R7) | Java standard library only |
+| `domain` | Transaction model, status, type, `accountId` rules (D13), amount scale and normalization (A1), money rules (R5 to R7) | Java standard library only |
 | `application` | Use cases (execute, query), ports `TransactionRepository` and `TransactionProvider` | `domain` |
-| `infrastructure` | `infrastructure.persistence` (JDBC repository adapter with explicit SQL), `infrastructure.provider` (HTTP client adapter), configuration | `application`, `domain` |
-| `api` | REST controllers, request/response DTOs, error mapping to ProblemDetail | `application`, `domain` |
+| `infrastructure` | `infrastructure.persistence` (JDBC repository adapter with explicit SQL), `infrastructure.provider` (HTTP client adapter with its concurrency limit and circuit breaker, spec D14), configuration | `application`, `domain` |
+| `api` | REST controllers, request/response DTOs, error mapping to ProblemDetail, request id filter (D18) | `application`, `domain` |
 
 Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `application` -> `domain`. Nothing depends on `api` or `infrastructure` except the Spring Boot main class in the base package.
 
@@ -24,14 +24,14 @@ Dependency direction: `api` -> `application` -> `domain`, `infrastructure` -> `a
 1. `api` maps the request and validates the shape (400).
 2. `domain` rejects an amount with more than 2 decimals after stripping trailing zeros, normalizes it to scale 2 without rounding, then applies business rules (spec D3 order). `api` translates `INVALID_AMOUNT_SCALE` to 400 and the R5 to R7 violations to 422.
 3. `application` inserts the PENDING row, with idempotency key and request hash when present, in one atomic insert. On a key unique violation only, it reads the existing row and compares hashes; that request never calls the provider.
-4. The request that inserted the row calls `TransactionProvider` outside any database transaction. The adapter has no automatic retries and does not follow redirects.
+4. The request that inserted the row calls `TransactionProvider` outside any database transaction. The adapter has no automatic retries and does not follow redirects. Before sending, it checks its concurrency limit and its circuit breaker; a call rejected by either returns `NotReached` without a request (spec D14).
 5. `application` stores the final status with an update conditional on the row still being PENDING. If no row matches, it re-reads the row and responds from the persisted status (spec D10).
 
 ## Query flow
-`GET /transactions` goes through `application` to a paged repository query (offset, `limit + 1` rows, no count), ordered by `created_at desc, id desc` and backed by the indexes in spec D11.
+`GET /transactions` goes through `application` to a paged repository query (offset, `limit + 1` rows, no count), ordered by `created_at desc, id desc` and backed by the indexes in spec D11. `page` × `limit` is capped at 10,000 (spec D16). `GET /transactions/{id}` reads one row by primary key (spec D12).
 
 ## Verification
-`src/test/java/transactions/ArchitectureTest.java` (ArchUnit, production classes only) enforces the layer dependencies above, no `@Transactional` in `application`, `java.sql` and `org.springframework.jdbc` used only in `infrastructure.persistence`, Tomcat and Catalina classes used only by `api.ApiExceptionHandler`, and no `double`/`float`/`Double`/`Float` fields. `productionClassesResideInKnownLayers` requires every production class other than the main class to be in `domain`, `application`, `infrastructure` or `api`, so a misspelled package (in code or in a rule) fails as soon as a class exists. The Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule. "Ports only for provider and repository" is enforced by review only. The match between the Flyway schema and the adapter's SQL is tested by integration tests against real PostgreSQL (Testcontainers).
+`src/test/java/transactions/ArchitectureTest.java` (ArchUnit, production classes only) enforces the layer dependencies above, no `@Transactional` in `application`, `java.sql` and `org.springframework.jdbc` used only in `infrastructure.persistence`, Tomcat and Catalina classes used only by `api.ApiExceptionHandler`, `java.sql.SQLException` also allowed in `api.ApiExceptionHandler` and nowhere else outside persistence (it reads the SQLState for the error log, spec D18), and no `double`/`float`/`Double`/`Float` fields. `productionClassesResideInKnownLayers` requires every production class other than the main class to be in `domain`, `application`, `infrastructure` or `api`, so a misspelled package (in code or in a rule) fails as soon as a class exists. The Spring Boot main class is excluded explicitly from the "nothing depends on api or infrastructure" rule. "Ports only for provider and repository" is enforced by review only. The match between the Flyway schema and the adapter's SQL is tested by integration tests against real PostgreSQL (Testcontainers).
 
 ### Test layers
 - Unit tests cover the domain rules, the use cases (with an in-memory repository and a recording provider), the request hash, query parameter parsing and the OpenAPI document (`OpenApiDocumentTest` checks it against the code).

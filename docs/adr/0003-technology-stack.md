@@ -23,6 +23,8 @@ Sources consulted on 2026-11-26 (Maven Central metadata read at 2026-11-27T01:31
 | ArchUnit (`archunit-junit6`) | 1.5.1 | no | Maven Central; GitHub release 1.5.1; user guide (`archunit-junit6` for JUnit 6) |
 | Spring MVC and `RestClient` (`spring-boot-starter-webmvc`) | Spring Framework 7.1.0, Tomcat 11.0.27, Jackson 3.1.8 | yes | Boot 4.2.0 BOM; `dependency:tree` on 2026-11-28 |
 | WireMock (`org.wiremock:wiremock-standalone`, test scope) | 3.13.2 | no | Maven Central (4.0.0 is beta only); wiremock.org download page |
+| Resilience4j (`io.github.resilience4j:resilience4j-circuitbreaker`, core module, no Spring starter) | 2.4.0 | no | Maven Central metadata read on 2026-11-29 (`release` 2.4.0, published 2026-03-14); approved by the owner on 2026-11-29 |
+| Spring Boot Actuator (`spring-boot-starter-actuator`) | 4.2.0 | yes | Boot 4.2.0 BOM; approved by the owner on 2026-11-29 |
 | Spotless Maven plugin | 3.12.0 | no | Maven Central; plugin-maven CHANGES (2026-11-21) |
 | google-java-format (via Spotless) | 2.0.0 | no | GitHub release v2.0.0; Spotless 3.11.0 default |
 | Compiler / Surefire / Failsafe plugins | 3.16.0 / 3.6.1 / 3.6.1 | yes | Boot 4.2.0 BOM |
@@ -85,6 +87,11 @@ Decision: Spring `RestClient` over `JdkClientHttpRequestFactory` (the JDK `java.
 - The JDK client takes a connect timeout and a response (read) timeout from configuration and is built with `HttpClient.Redirect.NEVER` (spec D9). That it sends the POST only once and follows no redirect is proven by WireMock tests, not assumed.
 - `wiremock-standalone` instead of `org.wiremock:wiremock`: the latter depends on Jetty 11.0.26 (its 3.13.2 POM), while the Boot 4.2.0 BOM manages Jetty 12.1.15 and would override it. The standalone artifact shades its Jetty, and `dependency:tree` shows no `org.eclipse.jetty` artifact on the classpath.
 - The WireMock Spring Boot integration is not used (see Risks).
+
+## Provider protection and health (2026-11-29)
+- Circuit breaker: Spring Framework 7.1.0 has no circuit breaker. Its `org.springframework.resilience` package (read in the 7.1.0 jar) has only `@Retryable` and `@ConcurrencyLimit`. `resilience4j-circuitbreaker` 2.4.0 is used as a plain library inside the provider adapter: its POM depends only on `resilience4j-core` and `slf4j-api` (runtime; Boot manages SLF4J). No Resilience4j Spring Boot starter, annotations or AOP.
+- Concurrency limit: a `java.util.concurrent.Semaphore` with `tryAcquire()` inside the adapter. Spring's `@ConcurrencyLimit(policy = REJECT)` does the same through an AOP proxy and throws `InvocationRejectedException`; the adapter is built by hand, has to turn a rejection into `NotReached` and has to order the limit before the breaker, so the annotation would add a proxy and an exception translation around three lines of JDK code.
+- Health: `spring-boot-starter-actuator`, with only `health` exposed (spec D17).
 
 ## Container images (2026-11-28)
 - Images are pinned by tag and index digest, so a re-pushed tag cannot change a build. Updating an image means updating its digest here and in `Dockerfile` or `compose.yaml`.

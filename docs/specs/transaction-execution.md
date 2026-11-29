@@ -18,20 +18,20 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - R12 REQUIREMENT: At least unit tests, including tests with a mocked provider.
 - R13 REQUIREMENT: Deliverables are a Git repository, a README with run instructions and design decisions (including the persistence justification), and a note on AI usage.
 - R14 REQUIREMENT (context): High volume, millions of transactions per day. Design must consider scalability and performance.
-- R15 REQUIREMENT (valued, not mandatory): Timeouts, retries and circuit breaker toward the provider. Retries are deliberately not used (D9); the README must justify it.
+- R15 REQUIREMENT (valued, not mandatory): Timeouts, retries and circuit breaker toward the provider. Retries are deliberately not used (D9); the README must justify it. Timeouts are A6; the circuit breaker and a concurrency limit are D14.
 
 ## 2. Non-goals
 - Balance or account management. The provider owns balances and locks.
 - Authentication and authorization (known limitation, documented in README).
 - Currency conversion or multiple currencies.
 - Automatic reconciliation of UNKNOWN/PENDING transactions (manual or future work).
-- Automatic retries toward the provider. Circuit breaker.
+- Automatic retries toward the provider.
 - Messaging, CQRS, microservices, Kubernetes manifests.
 
 ## 3. Input and data constraints
 - A1 DECISION: `amount` scale is evaluated after stripping trailing zeros and never rounded. `10.000` is valid (stored as 10.00), `10.001` is invalid.
 - A2 DECISION: Money columns are `NUMERIC(19,2)`. The technical range of `amount` is up to 99999999999999999.99.
-- A3 DECISION: `accountId` is required, non-blank, at most 64 characters. `description` is optional, at most 255 characters. An absent `description` and `null` are equivalent. An empty string `""` is kept as is and is distinct from `null`, including for the idempotency hash.
+- A3 DECISION: `accountId` is required, non-blank, at most 64 characters. These rules are owned by the domain (D13). `description` is optional, at most 255 characters. An absent `description` and `null` are equivalent. An empty string `""` is kept as is and is distinct from `null`, including for the idempotency hash.
 - A4 ASSUMPTION: The provider mock is the only provider. Its URL and timeouts are configuration.
 - A5 DECISION: `amount` is sent to the provider as a JSON number with scale 2.
 - A6 ASSUMPTION (not measured): provider connect timeout 2 s, response timeout 5 s, both configurable. Properties: `transactions.provider.base-url` (required, absolute `http` or `https` URL that must have a host; set from `PROVIDER_BASE_URL`), `transactions.provider.connect-timeout` (default `2s`) and `transactions.provider.response-timeout` (default `5s`), both positive. The application does not start if any of them is invalid.
@@ -79,7 +79,31 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
   - A replay returns the same body shape as an original request with the persisted status: the transaction for 201 and 202, and the `PROVIDER_NOT_REACHED` problem with `transactionId` for FAILED.
 - D9 No automatic retry of the provider POST in any case, FAILED included. Retries built into the HTTP client are disabled, or a test proves there are none. Redirect following is disabled (D6).
 - D10 Final save: a conditional update applied only while the row is still PENDING. If it fails, POST returns 202 with status PENDING and the id. If it matches no row, nothing is overwritten: the row is re-read and POST responds according to the persisted status (D2), and the anomaly is logged. If the re-read fails or the row is still PENDING, POST returns 202 PENDING. Log lines record the internal id, the classified outcome and the provider transaction id if any. They never contain `accountId`, request or response bodies, or other sensitive data. Logs do not replace persistence. An unexpected error (AC 44) is logged with the exception type only, without message, stack trace or values: database and driver messages can echo row values such as `accountId`. Losing the message and trace is a deliberate trade-off against easier debugging.
-- D11 Indexes: `(account_id, created_at DESC, id DESC)` and `(created_at DESC, id DESC)`. No index on `status` or `type` without EXPLAIN ANALYZE evidence.
+- D11 Indexes: `(account_id, created_at DESC, id DESC)` and `(created_at DESC, id DESC)`. No index on `status` or `type` without EXPLAIN ANALYZE evidence. Amended 2026-11-29: migration V3 adds the reconciliation index `transactions_reconciliation_idx` on `(created_at DESC, id DESC) WHERE status IN ('UNKNOWN', 'PENDING')`, with EXPLAIN evidence for `?status=UNKNOWN` in `docs/evidence/`. It is partial, so it stays small: only rows waiting for reconciliation are in it. V3 uses a plain `CREATE INDEX`, which blocks writes to the table while it builds; on a large live table the index has to be built `CONCURRENTLY` out of band first (known limit).
+- D12 `GET /transactions/{id}` (2026-11-29):
+  - Returns 200 with the D4 fields, the same body `POST` returns, for a transaction in any status. A `FAILED` transaction is also 200 here: only `POST` maps `FAILED` to 503 (D2).
+  - `id` must be the canonical text form of a UUID: 36 characters, `8-4-4-4-12` hexadecimal digits, in either case. Anything else returns 400 ProblemDetail with `code` `INVALID_TRANSACTION_ID`, without a `field` property, without echoing the value and without a database query.
+  - A well-formed `id` with no stored transaction returns 404 ProblemDetail (`application/problem+json`) with `code` `TRANSACTION_NOT_FOUND`. The `id` is not echoed.
+  - Query parameters are ignored on this resource.
+  - Database unavailable and unexpected errors answer as in D2 (503 `SERVICE_UNAVAILABLE`, 500 `INTERNAL_ERROR`).
+  - `POST` responses 201 and 202, replays included (D8), carry `Location: /transactions/{id}`. It is a relative reference (RFC 9110, 10.2.2) made of the path only, so it does not depend on the `Host` header or on forwarded headers. The 503 `PROVIDER_NOT_REACHED` problem has no `Location`; its `transactionId` property identifies the row.
+  - No response carries `Retry-After`: the service cannot know when an `UNKNOWN` or `PENDING` transaction will be reconciled, or when the provider will be reachable again.
+- D13 Domain invariants (2026-11-29): the `accountId` rules (non-blank, at most 64 Unicode code points, no `\u0000`) are enforced by a domain value type, so no `PENDING` transaction can be created with an invalid `accountId`, whatever the caller. `api` keeps only the JSON shape checks (presence, JSON types, unknown fields, exact enum names) and the `description` rules (A3), which were not part of this change. Responses, codes and the validation order (D8) do not change: `api` builds the domain value at the point where it used to check, and maps its violations to `MISSING_FIELD` (blank), `FIELD_TOO_LONG` and `INVALID_FIELD_VALUE` (`\u0000`) with `field` `accountId` for `POST`, and to `INVALID_QUERY_PARAMETER` for the `accountId` filter (D7).
+- D14 Provider protection (2026-11-29), inside the provider adapter only; the use case and the `TransactionProvider` port do not change. All defaults are ASSUMPTIONS, not measured.
+  - Concurrency limit: at most `transactions.provider.max-concurrent-calls` (default `50`, at least 1) provider calls are in flight. One more call is rejected at once: no queue and no wait.
+  - Circuit breaker (resilience4j core module, ADR 0003): a count-based window of the last `transactions.provider.circuit-breaker.sliding-window-size` calls (default `20`). Once `minimum-calls` (default `10`) are recorded and the failure rate reaches `failure-rate-threshold` percent (default `50`), the circuit opens for `open-duration` (default `10s`). After that it lets `half-open-calls` (default `3`) through and closes if their failure rate is below the threshold; otherwise it opens again. There is no background task: the state changes on the first call after the wait. Each state change is logged once.
+  - A failure for the breaker is an I/O failure of the call (response timeout, connect timeout, dropped connection, connection refused, DNS failure) or a 5xx response without a valid REJECTED body (D6). Not failures: a valid APPROVED; a valid REJECTED with any status, 5xx included, because R9 lets the provider reject with a 5xx and that is a business answer from a working provider; any 4xx, 429 included; a 2xx or 3xx that breaks the contract (the outcome is UNKNOWN, but the provider answered). A call rejected by the limit or by the open circuit is not recorded. An unexpected exception of the adapter is not recorded either.
+  - The limit is checked first, then the circuit. A rejected call was provably not sent, so the adapter returns `NotReached` and the existing flow applies: the row becomes `FAILED` and `POST` returns 503 `PROVIDER_NOT_REACHED` with `transactionId` (D2). As for any `FAILED`, a replay with the same `Idempotency-Key` keeps returning 503 (ADR 0002). D6 is unchanged for every call that is sent.
+  - The application does not start if a property is invalid.
+- D15 Database timeouts (2026-11-29). Defaults are ASSUMPTIONS, not measured.
+  - Statement timeout: `spring.jdbc.template.query-timeout`, set from `DB_STATEMENT_TIMEOUT` (default `2s`). It applies to every statement of the repository and not to Flyway. The driver cancels the statement (SQLState `57014`), which Spring reports as a `QueryTimeoutException`. That is not a `DataAccessResourceFailureException`, so the existing paths apply: 500 `INTERNAL_ERROR` on `GET` and before the PENDING insert (D2), 202 `PENDING` when it hits the final save (D10).
+  - Socket timeout: the PostgreSQL driver property `socketTimeout`, set from `DB_SOCKET_TIMEOUT_SECONDS` (default `10`, whole seconds as the driver defines it). It bounds a read on a connection whose server or network stopped answering, where a cancel cannot arrive. It is longer than the statement timeout so that the statement timeout fires first. It applies to every connection of the pool, Flyway's included: a migration statement that runs longer fails start-up, so the variable has to be raised for a deployment with a long migration (known limit).
+- D16 Query bounds (2026-11-29, amends D7): `page` × `limit` must not exceed 10,000, so the deepest row an offset query can reach is the 10,000th. A request beyond it returns 400 `INVALID_QUERY_PARAMETER` with `field` `page`. `limit` uses its default when absent. Keyset pagination (a cursor on `created_at`, `id`) is the way to read further and is future work.
+- D17 Health (2026-11-29): Spring Boot Actuator with only the `health` endpoint exposed over HTTP. `GET /actuator/health` returns 200 `{"status":"UP"}`, or 503 when the database check fails. Details are never shown. The provider is not part of health: with the provider down the instance still serves queries. The endpoint is operational, not part of the API contract in `docs/openapi.yaml`. The compose healthcheck uses it.
+- D18 Request id and error logs (2026-11-29):
+  - A request header `X-Request-Id` is used when it appears once and is 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Otherwise (absent, repeated, longer, any other character) the service generates a random UUID. A bad value is never an error and is never logged.
+  - The id is in the logging context (MDC key `requestId`) for the whole request, is printed in every log line of that request, and is returned as the `X-Request-Id` response header on every response, problems included.
+  - The log line of an unexpected error (500) or of an unavailable database (503 `SERVICE_UNAVAILABLE`) records the exception type, the type of the root cause and, when an SQL error is in the cause chain, its SQLState. It still contains no message, stack trace or values (D10).
 
 ## 5. Acceptance criteria
 1. A valid CREDIT of 1500.00 MXN with a provider 200 valid APPROVED returns 201 and status EXECUTED. `providerTransactionId`, `balanceAfter` and `executedAt` come from the provider, the rejection fields are null, and the row is persisted.
@@ -119,7 +143,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 35. Monetary values are serialized with scale 2 and never pass through floating point.
 36. A request with `amount` 10.000 reaches the provider mock as `10.00` (A5).
 37. With the database unavailable, POST returns 503 `SERVICE_UNAVAILABLE` without an id, and the provider is not called.
-38. `page` = 2147483647 with `limit` = 100 returns 200 with empty `items` and no overflow error.
+38. Replaced by AC 61 on 2026-11-29 (D16). The offset is still computed as a 64-bit value in the use case and the repository.
 39. A `\u0000` in `accountId`, `currency`, `type` or `description` returns 400, and the provider is not called.
 40. A provider 3xx (302, 307) gives UNKNOWN and 202; the redirect target receives no request.
 41. An `amount` that cannot be parsed as a decimal number, such as `1E+2147483648` (exponent beyond the `int` range), returns 400, and the provider is not called.
@@ -131,6 +155,22 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 47. Any of `accountId`, `status`, `type`, `page` or `limit` given twice returns 400 `INVALID_QUERY_PARAMETER`, even with equal values.
 48. An unknown query parameter (e.g. `accountid` or `foo`) returns 400 `UNKNOWN_QUERY_PARAMETER` with its name in `field`, truncated to 64 code points.
 49. `GET /transactions?accountId=%ZZ`, `?accountId=%`, `?accountId=%C3` and `?=x` return 400 `MALFORMED_REQUEST` without `field`, not 500.
+50. `GET /transactions/{id}` of a stored transaction returns 200 with the body `POST` returned for it. For a `FAILED` transaction it returns 200 with status `FAILED`. An `id` written in upper case finds the same row.
+51. A well-formed `id` that is not stored returns 404 `application/problem+json` with `code` `TRANSACTION_NOT_FOUND`, and the body does not contain the `id`.
+52. An `id` that is not a canonical UUID (`abc`, 35 or 37 characters, a non-hexadecimal digit, `1-1-1-1-1`) returns 400 `INVALID_TRANSACTION_ID` without `field` and without the value.
+53. A `POST` answered 201 or 202, a replay included, carries `Location: /transactions/{id}`, and a `GET` of that path returns the transaction. The 503 `PROVIDER_NOT_REACHED` response has no `Location`. Neither a 202 nor a 503 carries `Retry-After`.
+54. The domain rejects an `accountId` that is blank, longer than 64 code points or contains `\u0000`, and accepts 64 code points. The HTTP responses of AC 8, 11, 39 and 45 are unchanged.
+55. With `max-concurrent-calls` calls in flight, one more call returns `NotReached` at once and the provider mock records no request for it. When a call ends, the next one is sent.
+56. With the concurrency limit reached by slow provider calls, `GET /transactions` answers 200 while those calls are still in flight, and the `POST` over the limit returns 503 `PROVIDER_NOT_REACHED` with a `FAILED` row.
+57. After enough failed calls (D14) the circuit opens: the next call returns `NotReached` and the provider mock records no request for it. After `open-duration` a call is sent again, and successful calls close the circuit.
+58. Valid REJECTED responses with a 4xx and with a 5xx status, and 4xx responses without a valid body, do not open the circuit, however many there are.
+59. While a statement cannot finish within the statement timeout (the table is locked by another session), `GET /transactions` returns 500 `INTERNAL_ERROR` after about that timeout instead of waiting for the lock.
+60. Connections of the pool carry the configured socket timeout.
+61. `page` × `limit` above 10,000 returns 400 `INVALID_QUERY_PARAMETER` with `field` `page`: `page=101&limit=100`, `page=501` (default limit 20) and `page=2147483647&limit=100`. `page=100&limit=100` and `page=500` return 200.
+62. Migration V3 creates `transactions_reconciliation_idx` as in D11, and `docs/evidence/` shows an EXPLAIN plan that uses it for the `status = 'UNKNOWN'` query.
+63. `GET /actuator/health` returns 200 with status `UP` and no details. With the database unavailable it returns 503. No other Actuator endpoint answers (`/actuator/env` and `/actuator/metrics` are 404).
+64. A valid `X-Request-Id` is returned unchanged on a success response and on a problem response. Without the header, or with an unsafe value (65 characters, a space, a non-ASCII character), the response carries a generated UUID instead. A log line written during the request contains the id.
+65. The log line of an unexpected error contains the exception type, the root cause type and, for an SQL error, the SQLState, and does not contain the exception message.
 
 ## 6. Edge cases
 - `amount` sent as a string (AC 42), as `1e3`, or as `1500.0` (AC 43).
@@ -143,6 +183,8 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - Database unavailable before the PENDING insert: 503 `SERVICE_UNAVAILABLE`, and the provider is not called.
 - Process crash between the provider call and the final save: the row stays PENDING and needs manual reconciliation.
 - All provider outcomes: D6, AC 13 to 19.
+- Provider slow or failing: the concurrency limit and the circuit breaker reject calls without sending them (D14, AC 55 to 58).
+- Database slow or not answering: statement and socket timeouts (D15, AC 59, 60).
 - Final save failure: D10, AC 27.
 
 ## 8. Resolved questions
@@ -156,3 +198,4 @@ None.
 2026-11-28: D8 (key occurrence, length, error code, validation order, exact comparison, 409 and replay bodies) and A9 (hash encoding and storage) were added during `feat/idempotency`, approved 2026-11-28.
 2026-11-28: D8 and acceptance criterion 25 restrict `Idempotency-Key` to printable ASCII 0x21 to 0x7E, at the owner's request; ADR 0002 updated to match.
 2026-11-28: D7 query parameter rules (item shape, digit-only `page` and `limit`, exact filters, `accountId` limits, repeated and unknown parameters, error codes, undecodable query strings) and acceptance criteria 45 to 49 were added during `feat/transaction-query`, approved 2026-11-28.
+2026-11-29: D11 (reconciliation index), D12 to D18, the changes to R15, the non-goals and A3, and acceptance criteria 50 to 65 (AC 38 replaced by 61) were added during `feat/review-hardening` in answer to a senior review. The owner requested each item on 2026-11-29; the details the request did not state (error codes, id and header formats, what counts as a breaker failure, default values, the field reported by D16) are listed in the pull request for the owner's review.
