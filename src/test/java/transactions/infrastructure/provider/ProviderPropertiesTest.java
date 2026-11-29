@@ -32,7 +32,10 @@ class ProviderPropertiesTest {
                     new ProviderProperties(
                         URI.create("http://provider.local:8089"),
                         Duration.ofSeconds(2),
-                        Duration.ofSeconds(5))));
+                        Duration.ofSeconds(5),
+                        50,
+                        new ProviderProperties.CircuitBreaker(
+                            20, 10, 50, Duration.ofSeconds(10), 3))));
   }
 
   @Test
@@ -48,7 +51,10 @@ class ProviderPropertiesTest {
                     new ProviderProperties(
                         URI.create("http://provider.local:8089"),
                         Duration.ofMillis(250),
-                        Duration.ofMillis(1500))));
+                        Duration.ofMillis(1500),
+                        50,
+                        new ProviderProperties.CircuitBreaker(
+                            20, 10, 50, Duration.ofSeconds(10), 3))));
   }
 
   @Test
@@ -124,6 +130,14 @@ class ProviderPropertiesTest {
     runner
         .withPropertyValues(BASE_URL, "transactions.provider.response-timeout=" + timeout)
         .run(context -> assertStartupFailure(context.getStartupFailure(), "response-timeout"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-1"})
+  void startupFailsWithAConcurrencyLimitBelowOne(String limit) {
+    runner
+        .withPropertyValues(BASE_URL, "transactions.provider.max-concurrent-calls=" + limit)
+        .run(context -> assertStartupFailure(context.getStartupFailure(), "max-concurrent-calls"));
   }
 
   private static void assertStartupFailure(Throwable failure, String property) {

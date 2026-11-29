@@ -31,6 +31,8 @@ set -a && . ./.env && set +a
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JDBC connection |
 | `PROVIDER_BASE_URL` | Provider base URL. It is required, and the app does not start without a valid absolute http(s) URL. |
 | `TRANSACTIONS_PROVIDER_CONNECT_TIMEOUT`, `TRANSACTIONS_PROVIDER_RESPONSE_TIMEOUT` | Optional. Defaults are `2s` and `5s` (spec A6). |
+| `TRANSACTIONS_PROVIDER_MAX_CONCURRENT_CALLS` | Optional. Provider calls in flight; one more is rejected at once as `PROVIDER_NOT_REACHED`. Default `50`, at least 1 (spec D14). |
+| `TRANSACTIONS_PROVIDER_CIRCUITBREAKER_SLIDINGWINDOWSIZE`, `..._MINIMUMCALLS`, `..._FAILURERATETHRESHOLD`, `..._OPENDURATION`, `..._HALFOPENCALLS` | Optional circuit breaker (spec D14). Defaults `20`, `10`, `50` (percent), `10s`, `3`. Invalid values stop start-up. |
 
 ## Troubleshooting
 

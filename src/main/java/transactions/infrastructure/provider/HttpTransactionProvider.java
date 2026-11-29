@@ -1,5 +1,7 @@
 package transactions.infrastructure.provider;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.ConnectException;
@@ -8,6 +10,10 @@ import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
@@ -34,9 +40,38 @@ public class HttpTransactionProvider implements TransactionProvider {
   private static final JsonMapper JSON =
       JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
 
+  private static final Logger log = LoggerFactory.getLogger(HttpTransactionProvider.class);
+
+  // The outcome of a call that was sent, and whether the provider counts as failing for the
+  // breaker.
+  private record Answer(ProviderOutcome outcome, boolean failure) {}
+
   private final RestClient client;
+  private final Semaphore calls;
+  private final CircuitBreaker breaker;
 
   public HttpTransactionProvider(ProviderProperties properties) {
+    this.calls = new Semaphore(properties.maxConcurrentCalls());
+    var circuit = properties.circuitBreaker();
+    // The default is no background transition: the state changes on the first call after the wait.
+    this.breaker =
+        CircuitBreaker.of(
+            "provider",
+            CircuitBreakerConfig.custom()
+                .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+                .slidingWindowSize(circuit.slidingWindowSize())
+                .minimumNumberOfCalls(circuit.minimumCalls())
+                .failureRateThreshold(circuit.failureRateThreshold())
+                .waitDurationInOpenState(circuit.openDuration())
+                .permittedNumberOfCallsInHalfOpenState(circuit.halfOpenCalls())
+                .build());
+    breaker
+        .getEventPublisher()
+        .onStateTransition(event ->
+            log.warn(
+                "Provider circuit breaker changed from {} to {}",
+                event.getStateTransition().getFromState(),
+                event.getStateTransition().getToState()));
     var httpClient =
         HttpClient.newBuilder()
             .connectTimeout(properties.connectTimeout())
@@ -59,10 +94,43 @@ public class HttpTransactionProvider implements TransactionProvider {
             .put("type", pending.type().name())
             .put("amount", pending.amount())
             .put("currency", pending.currency());
+    // A call rejected here was provably not sent and is not recorded by the breaker (spec D14).
+    if (!calls.tryAcquire()) {
+      return new ProviderOutcome.NotReached();
+    }
     try {
-      return send(request);
+      if (!breaker.tryAcquirePermission()) {
+        return new ProviderOutcome.NotReached();
+      }
+      return sendAndRecord(request);
+    } finally {
+      calls.release();
+    }
+  }
+
+  private ProviderOutcome sendAndRecord(ObjectNode request) {
+    var start = System.nanoTime();
+    try {
+      var answer = send(request);
+      var elapsed = System.nanoTime() - start;
+      if (answer.failure()) {
+        breaker.onError(elapsed, TimeUnit.NANOSECONDS, new ProviderFailure());
+      } else {
+        breaker.onSuccess(elapsed, TimeUnit.NANOSECONDS);
+      }
+      return answer.outcome();
     } catch (ResourceAccessException e) {
+      breaker.onError(System.nanoTime() - start, TimeUnit.NANOSECONDS, e);
       return notSentOrUnknown(e);
+    } catch (RuntimeException | Error e) {
+      breaker.releasePermission();
+      throw e;
+    }
+  }
+
+  private static final class ProviderFailure extends RuntimeException {
+    ProviderFailure() {
+      super("provider answered 5xx without a valid REJECTED body", null, false, false);
     }
   }
 
@@ -77,7 +145,7 @@ public class HttpTransactionProvider implements TransactionProvider {
     return new ProviderOutcome.Unknown();
   }
 
-  private ProviderOutcome send(ObjectNode request) {
+  private Answer send(ObjectNode request) {
     return client
         .post()
         .uri(EXECUTE_PATH)
@@ -88,15 +156,20 @@ public class HttpTransactionProvider implements TransactionProvider {
           try {
             body = JSON.readTree(response.getBody());
           } catch (JacksonException e) {
-            return new ProviderOutcome.Unknown();
+            return new Answer(
+                new ProviderOutcome.Unknown(), response.getStatusCode().is5xxServerError());
           }
           if (response.getStatusCode().isError()) {
-            return rejected(body);
+            var outcome = rejected(body);
+            return new Answer(
+                outcome,
+                response.getStatusCode().is5xxServerError()
+                    && !(outcome instanceof ProviderOutcome.Rejected));
           }
           if (response.getStatusCode().value() != 200) {
-            return new ProviderOutcome.Unknown();
+            return new Answer(new ProviderOutcome.Unknown(), false);
           }
-          return approved(body);
+          return new Answer(approved(body), false);
         });
   }
 

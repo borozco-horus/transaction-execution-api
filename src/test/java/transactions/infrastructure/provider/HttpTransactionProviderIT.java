@@ -10,7 +10,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import java.io.IOException;
@@ -19,7 +23,10 @@ import java.net.ServerSocket;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +35,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.application.ProviderOutcome;
 import transactions.domain.AccountId;
@@ -39,8 +47,11 @@ class HttpTransactionProviderIT {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
   private static final JsonMapper JSON = new JsonMapper();
+  private static final Duration OPEN = Duration.ofSeconds(10);
+  private static final Duration SHORT_OPEN = Duration.ofMillis(300);
 
   private final WireMockServer wireMock = new WireMockServer(options().dynamicPort());
+  private final List<Runnable> logAppenders = new ArrayList<>();
   private HttpTransactionProvider provider;
 
   @BeforeEach
@@ -49,11 +60,16 @@ class HttpTransactionProviderIT {
     provider =
         new HttpTransactionProvider(
             new ProviderProperties(
-                URI.create(wireMock.baseUrl()), Duration.ofSeconds(2), Duration.ofSeconds(5)));
+                URI.create(wireMock.baseUrl()),
+                Duration.ofSeconds(2),
+                Duration.ofSeconds(5),
+                50,
+                new ProviderProperties.CircuitBreaker(20, 10, 50, Duration.ofSeconds(10), 3)));
   }
 
   @AfterEach
   void stopProvider() {
+    logAppenders.forEach(Runnable::run);
     wireMock.stop();
   }
 
@@ -562,11 +578,8 @@ class HttpTransactionProviderIT {
                     .withFixedDelay(300)));
     var baseUrl = URI.create(wireMock.baseUrl());
     var impatient =
-        new HttpTransactionProvider(
-            new ProviderProperties(baseUrl, Duration.ofSeconds(2), Duration.ofMillis(100)));
-    var patient =
-        new HttpTransactionProvider(
-            new ProviderProperties(baseUrl, Duration.ofSeconds(2), Duration.ofMillis(1500)));
+        new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(100)));
+    var patient = new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(1500)));
 
     assertThat(impatient.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
     assertThat(patient.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
@@ -609,7 +622,12 @@ class HttpTransactionProviderIT {
 
   private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
     return new HttpTransactionProvider(
-        new ProviderProperties(baseUrl, Duration.ofMillis(500), Duration.ofMillis(500)));
+        new ProviderProperties(
+            baseUrl,
+            Duration.ofMillis(500),
+            Duration.ofMillis(500),
+            50,
+            new ProviderProperties.CircuitBreaker(20, 10, 50, Duration.ofSeconds(10), 3)));
   }
 
   @Test
@@ -622,6 +640,131 @@ class HttpTransactionProviderIT {
 
     assertThat(provider.execute(pending()))
         .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", null));
+  }
+
+  // Spec D14, AC 55.
+  @Test
+  @Timeout(20)
+  void callOverTheConcurrencyLimitIsNotReachedWithoutBeingSent() throws Exception {
+    var limited = providerWith(1, new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3));
+    stubApproved(1_500);
+
+    var inFlight = CompletableFuture.supplyAsync(() -> limited.execute(pending()));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executeRequests() == 1);
+
+    assertThat(limited.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(inFlight).isNotDone();
+    assertThat(executeRequests()).isEqualTo(1);
+
+    assertThat(inFlight.get()).isInstanceOf(ProviderOutcome.Approved.class);
+    assertThat(limited.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
+    assertThat(executeRequests()).isEqualTo(2);
+  }
+
+  // Spec D14, AC 57.
+  @Test
+  @Timeout(20)
+  void failedCallsOpenTheCircuitAndSuccessAfterTheWaitClosesIt() {
+    var logs = captureLogs();
+    var breaker = providerWith(50, new ProviderProperties.CircuitBreaker(2, 2, 100, SHORT_OPEN, 1));
+    wireMock.stubFor(
+        post(EXECUTE_PATH).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    wireMock.resetMappings();
+    stubResponse(503, "overloaded");
+    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(executeRequests()).isEqualTo(2);
+
+    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(executeRequests()).isEqualTo(2);
+
+    wireMock.resetMappings();
+    stubApproved(0);
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> breaker.execute(pending()) instanceof ProviderOutcome.Approved);
+    var sentAfterProbe = executeRequests();
+    assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
+    assertThat(executeRequests()).isEqualTo(sentAfterProbe + 1);
+    assertThat(logs.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly(
+            "Provider circuit breaker changed from CLOSED to OPEN",
+            "Provider circuit breaker changed from OPEN to HALF_OPEN",
+            "Provider circuit breaker changed from HALF_OPEN to CLOSED");
+  }
+
+  // Spec D14, AC 58: the provider answered, so these are not failures.
+  @Test
+  void answersFromAWorkingProviderNeverOpenTheCircuit() {
+    var breaker = providerWith(50, new ProviderProperties.CircuitBreaker(2, 2, 50, OPEN, 1));
+    var rejected422 = JSON.createObjectNode().put("status", "REJECTED").put("code", "X");
+    var answers =
+        List.of(
+            new Answer(422, JSON.writeValueAsString(rejected422)),
+            new Answer(503, JSON.writeValueAsString(rejected422)),
+            new Answer(400, ""),
+            new Answer(429, "slow down"));
+
+    for (var answer : answers) {
+      wireMock.resetMappings();
+      stubResponse(answer.status(), answer.body());
+      for (int i = 0; i < 4; i++) {
+        breaker.execute(pending());
+      }
+    }
+
+    wireMock.resetMappings();
+    stubApproved(0);
+    assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
+    assertThat(executeRequests()).isEqualTo(17);
+  }
+
+  private static ProviderProperties providerProperties(URI baseUrl, Duration responseTimeout) {
+    return new ProviderProperties(
+        baseUrl,
+        Duration.ofSeconds(2),
+        responseTimeout,
+        50,
+        new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3));
+  }
+
+  private record Answer(int status, String body) {}
+
+  private HttpTransactionProvider providerWith(
+      int maxConcurrentCalls, ProviderProperties.CircuitBreaker circuitBreaker) {
+    return new HttpTransactionProvider(
+        new ProviderProperties(
+            URI.create(wireMock.baseUrl()),
+            Duration.ofSeconds(2),
+            Duration.ofSeconds(5),
+            maxConcurrentCalls,
+            circuitBreaker));
+  }
+
+  private void stubApproved(int delayMillis) {
+    wireMock.stubFor(
+        post(EXECUTE_PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))
+                    .withFixedDelay(delayMillis)));
+  }
+
+  private int executeRequests() {
+    return wireMock.findAll(postRequestedFor(urlEqualTo(EXECUTE_PATH))).size();
+  }
+
+  private ListAppender<ILoggingEvent> captureLogs() {
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    var logger = (Logger) LoggerFactory.getLogger(HttpTransactionProvider.class);
+    logger.addAppender(logs);
+    logAppenders.add(() -> logger.detachAppender(logs));
+    return logs;
   }
 
   private static String approvedBody(String transactionId, String balance, String executedAt) {
