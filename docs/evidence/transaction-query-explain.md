@@ -63,6 +63,22 @@ Every query has the shape of `JdbcTransactionRepository.find`, prefixed with `EX
 
 Queries 1, 2, 3a and 4 satisfy AC 34. Query 3b still uses `transactions_account_created_idx`, but through a bitmap scan followed by a sort.
 
+## Reconciliation index (AC 62, spec D11)
+
+Same data set and method, 2026-11-29. Query: the `find` shape above with `WHERE status = 'UNKNOWN'`, `LIMIT 21 OFFSET 0`, before and after running migration V3 (`transactions_reconciliation_idx` on `(created_at DESC, id DESC) WHERE status IN ('UNKNOWN', 'PENDING')`) followed by `ANALYZE transactions`. Third (warm) run of each.
+
+| When | Plan lines |
+|---|---|
+| Before V3 | `Index Scan using transactions_created_idx ...`; `Filter: ((status)::text = 'UNKNOWN'::text)`; `Rows Removed by Filter: 962`; `Buffers: shared hit=991`; `Execution Time: 0.189 ms` |
+| After V3 | `Index Scan using transactions_reconciliation_idx on transactions  (cost=0.29..57567.53 rows=20400 width=638) (actual time=0.003..0.009 rows=21.00 loops=1)`; `Filter: ((status)::text = 'UNKNOWN'::text)`; `Rows Removed by Filter: 4`; `Buffers: shared hit=27`; `Execution Time: 0.014 ms` |
+
+The first page of `?status=UNKNOWN` reads 27 buffers instead of 991 and has no sort node. The index holds the 25,152 `UNKNOWN` and `PENDING` rows in 1008 kB; `transactions_created_idx` is 51 MB. `status = 'PENDING'` uses it too, and `status = 'EXECUTED'` still uses `transactions_created_idx`.
+
+Limits of this index:
+- The remaining filter discards the rows of the other status (4 here; 83 for `PENDING`, the rarer one).
+- The planner can use a partial index only when it knows the value. With a bind parameter (`PREPARE` + `EXECUTE q('UNKNOWN', 21, 0)`) the default `plan_cache_mode` kept choosing a custom plan on the index over seven executions; with `plan_cache_mode = force_generic_plan` it fell back to `transactions_created_idx` (991 buffers).
+- A deep page (`OFFSET 9980`) uses the index through a bitmap scan and a sort of the 20,260 `UNKNOWN` rows (48.9 ms on the first, cold run).
+
 ## Limits
 
 | Limit | Evidence |
