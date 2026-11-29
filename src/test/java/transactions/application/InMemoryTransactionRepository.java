@@ -16,6 +16,7 @@ class InMemoryTransactionRepository implements TransactionRepository {
   private final List<Transaction> rows = new ArrayList<>();
   private final Map<String, StoredKey> keys = new HashMap<>();
   private boolean updatesMatchNoRow;
+  private boolean anotherRequestWinsMarking;
   private RuntimeException readFailure;
   private RuntimeException updateFailure;
   private List<Transaction> foundRows = List.of();
@@ -66,6 +67,22 @@ class InMemoryTransactionRepository implements TransactionRepository {
   }
 
   @Override
+  public boolean markPendingIfFailed(UUID id) {
+    if (anotherRequestWinsMarking) {
+      rows.replaceAll(row -> row.id().equals(id) ? row.pendingAgain() : row);
+      return false;
+    }
+    for (int i = 0; i < rows.size(); i++) {
+      Transaction current = rows.get(i);
+      if (current.id().equals(id) && current.status() == TransactionStatus.FAILED) {
+        rows.set(i, current.pendingAgain());
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Override
   public Optional<Transaction> findById(UUID id) {
     if (readFailure != null) {
       throw readFailure;
@@ -107,6 +124,10 @@ class InMemoryTransactionRepository implements TransactionRepository {
 
   void makeUpdatesMatchNoRow() {
     updatesMatchNoRow = true;
+  }
+
+  void letAnotherRequestWinTheMarking() {
+    anotherRequestWinsMarking = true;
   }
 
   void failUpdatesWith(RuntimeException failure) {

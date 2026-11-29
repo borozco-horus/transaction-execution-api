@@ -8,6 +8,6 @@ public enum TransactionStatus {
   FAILED;
 
   public boolean canTransitionTo(TransactionStatus next) {
-    return this == PENDING && next != PENDING;
+    return (this == PENDING && next != PENDING) || (this == FAILED && next == PENDING);
   }
 }

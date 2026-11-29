@@ -9,8 +9,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -266,6 +270,54 @@ class JdbcTransactionRepositoryIT {
     var filter = new TransactionFilter("account-A", TransactionStatus.UNKNOWN, null);
 
     assertThat(repository.find(filter, 0, 10)).containsExactly(rows.get(5), rows.get(1));
+  }
+
+  @Test
+  void putsAFailedRowBackToPendingAndTouchesNoOtherRow() {
+    var failed = pending(TransactionType.DEBIT, "250.50", "Rent").failed();
+    var otherFailed = pending(TransactionType.CREDIT, "1500.00", "Payroll").failed();
+    repository.insert(failed);
+    repository.insert(otherFailed);
+
+    var changed = repository.markPendingIfFailed(failed.id());
+
+    assertThat(changed).isTrue();
+    assertThat(repository.findById(failed.id())).contains(failed.pendingAgain());
+    assertThat(repository.findById(otherFailed.id())).contains(otherFailed);
+  }
+
+  @Test
+  void aSecondMarkingOfTheSameRowChangesNothing() {
+    var failed = pending(TransactionType.DEBIT, "250.50", "Rent").failed();
+    repository.insert(failed);
+    repository.markPendingIfFailed(failed.id());
+
+    assertThat(repository.markPendingIfFailed(failed.id())).isFalse();
+  }
+
+  @ParameterizedTest
+  @MethodSource("rowsThatAreNotFailed")
+  void leavesARowThatIsNotFailed(Function<Transaction, Transaction> status) {
+    var row = status.apply(pending(TransactionType.DEBIT, "250.50", "Rent"));
+    repository.insert(row);
+
+    var changed = repository.markPendingIfFailed(row.id());
+
+    assertThat(changed).isFalse();
+    assertThat(repository.findById(row.id())).contains(row);
+  }
+
+  static Stream<Function<Transaction, Transaction>> rowsThatAreNotFailed() {
+    return Stream.of(
+        pending -> pending,
+        pending -> pending.executed("provider-tx-1", new BigDecimal("749.50"), EXECUTED_AT),
+        pending -> pending.rejected("INSUFFICIENT_FUNDS", "Balance too low"),
+        Transaction::unknown);
+  }
+
+  @Test
+  void markingAnUnknownIdChangesNothing() {
+    assertThat(repository.markPendingIfFailed(UUID.randomUUID())).isFalse();
   }
 
   // Index 0 to 5 are created one hour apart, oldest first.

@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
+import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
 // Log lines carry only the id, the outcome, the provider transaction id and the exception type:
@@ -39,7 +40,7 @@ public class ExecuteTransaction {
       String description,
       String idempotencyKey) {
     var order = new TransactionOrder(type, amount, currency);
-    var pending =
+    Transaction pending =
         Transaction.pending(
             UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
     if (idempotencyKey == null) {
@@ -47,9 +48,21 @@ public class ExecuteTransaction {
     } else {
       var requestHash = RequestHash.of(accountId.value(), order, description);
       if (!repository.insertIfKeyAbsent(pending, idempotencyKey, requestHash)) {
-        return storedForKey(idempotencyKey, requestHash);
+        var stored = storedForKey(idempotencyKey, requestHash);
+        if (stored.status() != TransactionStatus.FAILED) {
+          return stored;
+        }
+        // Spec D20: one conditional update decides which replay re-attempts the transaction.
+        if (!repository.markPendingIfFailed(stored.id())) {
+          return repository.findById(stored.id()).orElseThrow();
+        }
+        pending = stored.pendingAgain();
       }
     }
+    return callAndStore(pending);
+  }
+
+  private Transaction callAndStore(Transaction pending) {
     var completed =
         switch (callProvider(pending)) {
           case ProviderOutcome.Approved approved ->
@@ -79,6 +92,10 @@ public class ExecuteTransaction {
     return persistedAfterMissedUpdate(pending, completed);
   }
 
+  // A conflict on the key means a committed row holds it: each repository statement is its own
+  // committed transaction, ON CONFLICT DO NOTHING waits for an insert in progress, the next read
+  // takes a new snapshot and rows are never deleted. A missing row means the data was changed
+  // from outside; it surfaces as a 500.
   private Transaction storedForKey(String idempotencyKey, byte[] requestHash) {
     var stored = repository.findByIdempotencyKey(idempotencyKey).orElseThrow();
     if (!MessageDigest.isEqual(stored.requestHash(), requestHash)) {

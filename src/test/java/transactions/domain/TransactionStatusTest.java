@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -24,6 +25,11 @@ class TransactionStatusTest {
     assertThat(TransactionStatus.PENDING.canTransitionTo(next)).isTrue();
   }
 
+  @Test
+  void failedMovesBackToPending() {
+    assertThat(TransactionStatus.FAILED.canTransitionTo(TransactionStatus.PENDING)).isTrue();
+  }
+
   @ParameterizedTest
   @MethodSource("forbiddenTransitions")
   void noOtherTransitionIsAllowed(TransactionStatus from, TransactionStatus to) {
@@ -33,8 +39,11 @@ class TransactionStatusTest {
   static Stream<Arguments> forbiddenTransitions() {
     Stream<Arguments> fromFinal =
         Arrays.stream(FINAL_STATUSES)
-            .flatMap(from ->
-                Arrays.stream(TransactionStatus.values()).map(to -> Arguments.of(from, to)));
+            .flatMap(
+                from -> Arrays.stream(TransactionStatus.values()).map(to -> Arguments.of(from, to)))
+            .filter(pair ->
+                !(pair.get()[0] == TransactionStatus.FAILED
+                    && pair.get()[1] == TransactionStatus.PENDING));
     return Stream.concat(
         Stream.of(Arguments.of(TransactionStatus.PENDING, TransactionStatus.PENDING)), fromFinal);
   }

@@ -361,15 +361,57 @@ class ExecuteTransactionTest {
   }
 
   @Test
-  void aRepeatAfterAFailedOriginalReturnsFailedWithoutCallingTheProvider() {
+  void aRepeatAfterAFailedOriginalCallsTheProviderAgainAndStoresTheNewOutcome() {
+    provider.respondWith(new ProviderOutcome.NotReached());
+    var first = executeKeyed("key-1", "1500.00", "salary");
+    provider.respondWith(
+        new ProviderOutcome.Approved("provider-tx-1", new BigDecimal("2500.00"), NOW));
+
+    var repeat = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(first.status()).isEqualTo(TransactionStatus.FAILED);
+    assertThat(repeat.status()).isEqualTo(TransactionStatus.EXECUTED);
+    assertThat(repeat.id()).isEqualTo(first.id());
+    assertThat(repeat.createdAt()).isEqualTo(first.createdAt());
+    assertThat(provider.requests()).hasSize(2);
+    assertThat(provider.requests().get(1).status()).isEqualTo(TransactionStatus.PENDING);
+    assertThat(repository.rows()).containsExactly(repeat);
+  }
+
+  @Test
+  void aRepeatAfterAFailedOriginalThatIsNotReachedAgainReturnsFailedAfterOneMoreCall() {
     provider.respondWith(new ProviderOutcome.NotReached());
     var first = executeKeyed("key-1", "1500.00", "salary");
 
     var repeat = executeKeyed("key-1", "1500.00", "salary");
 
-    assertThat(first.status()).isEqualTo(TransactionStatus.FAILED);
     assertThat(repeat).isEqualTo(first);
+    assertThat(provider.requests()).hasSize(2);
+    assertThat(repository.rows()).containsExactly(first);
+  }
+
+  @Test
+  void aRepeatThatLosesTheReattemptAnswersFromTheRowAsItIsNowWithoutCallingTheProvider() {
+    provider.respondWith(new ProviderOutcome.NotReached());
+    var first = executeKeyed("key-1", "1500.00", "salary");
+    repository.letAnotherRequestWinTheMarking();
+
+    var repeat = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThat(repeat).isEqualTo(first.pendingAgain());
     assertThat(provider.requests()).hasSize(1);
+  }
+
+  @Test
+  void differentContentWithTheKeyOfAFailedTransactionIsStillTheReuseError() {
+    provider.respondWith(new ProviderOutcome.NotReached());
+    var first = executeKeyed("key-1", "1500.00", "salary");
+
+    assertThatThrownBy(() -> executeKeyed("key-1", "1500.01", "salary"))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+
+    assertThat(provider.requests()).hasSize(1);
+    assertThat(repository.rows()).containsExactly(first);
   }
 
   @Test
