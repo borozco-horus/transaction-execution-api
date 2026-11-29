@@ -109,8 +109,9 @@ class ApiExceptionHandler {
     return badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
   }
 
-  // Spec D10 and AC 44: only the exception type is logged. Messages from the database or the
-  // driver can echo row values such as accountId, so neither the message nor the trace is kept.
+  // Spec D10, D18 and AC 44: only the exception type, the root cause type and the SQLState are
+  // logged. Messages from the database or the driver can echo row values such as accountId, so
+  // neither the message nor the trace is kept.
   @ExceptionHandler(Exception.class)
   ResponseEntity<Object> unexpected(Exception e) {
     // Spring's own errors (404, 405, ...) keep their status, headers and body.
