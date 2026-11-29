@@ -110,6 +110,15 @@ public class JdbcTransactionRepository implements TransactionRepository {
   }
 
   @Override
+  public boolean markPendingIfFailed(UUID id) {
+    var rows =
+        jdbc.sql("UPDATE transactions SET status = 'PENDING' WHERE id = :id AND status = 'FAILED'")
+            .param("id", id)
+            .update();
+    return rows == 1;
+  }
+
+  @Override
   public Optional<Transaction> findById(UUID id) {
     return jdbc.sql(
             """

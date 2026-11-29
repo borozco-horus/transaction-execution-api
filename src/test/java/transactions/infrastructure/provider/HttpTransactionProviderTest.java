@@ -29,19 +29,21 @@ class HttpTransactionProviderTest {
   @Test
   void connectExceptionWithAnotherCauseIsUnknown() {
     assertThat(classify(connectException(new SocketException("Network is unreachable"))))
-        .isEqualTo(new ProviderOutcome.Unknown());
+        .isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
   void connectExceptionWithoutACauseIsUnknown() {
     assertThat(classify(new ConnectException("Connection refused")))
-        .isEqualTo(new ProviderOutcome.Unknown());
+        .isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
-  void connectTimeoutIsUnknown() {
-    assertThat(classify(new HttpConnectTimeoutException("HTTP connect timed out")))
-        .isEqualTo(new ProviderOutcome.Unknown());
+  void connectTimeoutCausedByAConnectExceptionIsNotReached() {
+    var timeout = new HttpConnectTimeoutException("HTTP connect timed out");
+    timeout.initCause(new ConnectException("HTTP connect timed out"));
+
+    assertThat(classify(timeout)).isEqualTo(new ProviderOutcome.NotReached());
   }
 
   private static ProviderOutcome classify(IOException cause) {

@@ -437,6 +437,56 @@ class IdempotencyApiIT {
         .isEqualTo(KEY);
   }
 
+  // Spec AC 70. The row and its hash come from a real request; only the FAILED status is forced
+  // with SQL, because this class has no unreachable provider.
+  @Test
+  void tenSimultaneousRepeatsOfAFailedTransactionReattemptItOnce() throws Exception {
+    stubProvider(500, "{}");
+    var original = postTransaction(KEY, credit("1500.00", "\"Payroll\""));
+    assertThat(original.statusCode()).isEqualTo(202);
+    assertThat(jdbc.sql("UPDATE transactions SET status = 'FAILED'").update()).isEqualTo(1);
+    PROVIDER.resetAll();
+    stubProvider(
+        200,
+        """
+        {"transactionId": "provider-tx-1", "status": "APPROVED",
+         "balance": 2500.00, "executedAt": "2026-11-27T10:15:31.654321Z"}
+        """);
+    var clients = 10;
+    var barrier = new CyclicBarrier(clients);
+    var executor = Executors.newFixedThreadPool(clients);
+    List<HttpResponse<String>> responses;
+    try (var http1 = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+      List<Callable<HttpResponse<String>>> calls = new ArrayList<>();
+      for (var i = 0; i < clients; i++) {
+        calls.add(() -> {
+          var request =
+              HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/transactions"))
+                  .header("Content-Type", "application/json")
+                  .header("Idempotency-Key", KEY)
+                  .POST(HttpRequest.BodyPublishers.ofString(credit("1500.00", "\"Payroll\"")))
+                  .build();
+          barrier.await(10, TimeUnit.SECONDS);
+          return http1.send(request, HttpResponse.BodyHandlers.ofString());
+        });
+      }
+      responses = new ArrayList<>();
+      for (var future : executor.invokeAll(calls, 30, TimeUnit.SECONDS)) {
+        responses.add(future.get());
+      }
+    } finally {
+      executor.shutdownNow();
+    }
+
+    assertThat(responses).hasSize(clients);
+    assertThat(responses).extracting(HttpResponse::statusCode).containsOnly(201, 202);
+    assertThat(responses).extracting(HttpResponse::statusCode).contains(201);
+    assertThat(responses.stream().map(this::idOf).distinct()).containsExactly(idOf(original));
+    assertOneProviderCallAndOneRow();
+    assertThat(jdbc.sql("SELECT status FROM transactions").query(String.class).single())
+        .isEqualTo("EXECUTED");
+  }
+
   // Spec AC 24: the provider answer is held for 3 s (below the 5 s response timeout) while the
   // repeat is sent, as soon as the provider has received the first request.
   @Test

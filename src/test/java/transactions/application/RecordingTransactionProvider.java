@@ -10,7 +10,7 @@ class RecordingTransactionProvider implements TransactionProvider {
   private final InMemoryTransactionRepository repository;
   private final List<Transaction> requests = new ArrayList<>();
   private List<Transaction> rowsStoredAtCallTime = List.of();
-  private ProviderOutcome outcome = new ProviderOutcome.Unknown();
+  private ProviderOutcome outcome = new ProviderOutcome.Unknown("http-502");
   private Consumer<Transaction> duringCall = pending -> {};
 
   RecordingTransactionProvider(InMemoryTransactionRepository repository) {

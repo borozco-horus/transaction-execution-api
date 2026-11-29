@@ -15,6 +15,9 @@ public interface TransactionRepository {
   /** Returns whether a row was updated: only a row that is still PENDING is changed. */
   boolean updateIfPending(Transaction completed);
 
+  /** Returns whether a row was changed: only a row that is still FAILED goes back to PENDING. */
+  boolean markPendingIfFailed(UUID id);
+
   Optional<Transaction> findById(UUID id);
 
   Optional<KeyedTransaction> findByIdempotencyKey(String idempotencyKey);

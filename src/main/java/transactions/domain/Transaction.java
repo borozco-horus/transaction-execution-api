@@ -55,6 +55,10 @@ public record Transaction(
     return complete(TransactionStatus.FAILED, null, null, null, null, null);
   }
 
+  public Transaction pendingAgain() {
+    return complete(TransactionStatus.PENDING, null, null, null, null, null);
+  }
+
   private Transaction complete(
       TransactionStatus next,
       String providerTransactionId,

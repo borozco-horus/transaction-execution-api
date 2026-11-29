@@ -5,11 +5,14 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.math.RoundingMode;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +34,8 @@ import transactions.domain.TransactionOrder;
 public class HttpTransactionProvider implements TransactionProvider {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
+  // Spec D19: the full backoff before each retry; the wait is random between half of it and it.
+  private static final Duration[] BACKOFFS = {Duration.ofMillis(100), Duration.ofMillis(200)};
   private static final int MAX_TRANSACTION_ID_LENGTH = 128;
   private static final int MAX_CODE_CODE_POINTS = 64;
   private static final int MAX_MESSAGE_CODE_POINTS = 512;
@@ -48,9 +53,13 @@ public class HttpTransactionProvider implements TransactionProvider {
   private final RestClient client;
   private final Semaphore calls;
   private final CircuitBreaker breaker;
+  private final Duration connectTimeout;
+  private final Duration responseTimeout;
 
   public HttpTransactionProvider(ProviderProperties properties) {
     this.calls = new Semaphore(properties.maxConcurrentCalls());
+    this.connectTimeout = properties.connectTimeout();
+    this.responseTimeout = properties.responseTimeout();
     var circuit = properties.circuitBreaker();
     // The default is no background transition: the state changes on the first call after the wait.
     this.breaker =
@@ -98,12 +107,42 @@ public class HttpTransactionProvider implements TransactionProvider {
       return new ProviderOutcome.NotReached();
     }
     try {
-      if (!breaker.tryAcquirePermission()) {
-        return new ProviderOutcome.NotReached();
-      }
-      return sendAndRecord(request);
+      return attempt(request);
     } finally {
       calls.release();
+    }
+  }
+
+  // Spec D19: only a call proven not sent is retried. The concurrency slot is held for all the
+  // attempts and waits; every attempt needs its own circuit permission, asked before its wait.
+  private ProviderOutcome attempt(ObjectNode request) {
+    var start = System.nanoTime();
+    if (!breaker.tryAcquirePermission()) {
+      return new ProviderOutcome.NotReached();
+    }
+    for (int retry = 0; ; retry++) {
+      var outcome = sendAndRecord(request);
+      if (!(outcome instanceof ProviderOutcome.NotReached) || retry == BACKOFFS.length) {
+        return outcome;
+      }
+      var backoff = BACKOFFS[retry];
+      var elapsed = Duration.ofNanos(System.nanoTime() - start);
+      if (elapsed.plus(backoff).plus(connectTimeout).compareTo(responseTimeout.dividedBy(2)) > 0) {
+        return outcome;
+      }
+      if (!breaker.tryAcquirePermission()) {
+        return outcome;
+      }
+      try {
+        pause(
+            Duration.ofMillis(
+                ThreadLocalRandom.current()
+                    .nextLong(backoff.toMillis() / 2, backoff.toMillis() + 1)));
+      } catch (InterruptedException e) {
+        breaker.releasePermission();
+        Thread.currentThread().interrupt();
+        return outcome;
+      }
     }
   }
 
@@ -127,6 +166,11 @@ public class HttpTransactionProvider implements TransactionProvider {
     }
   }
 
+  // Package-private so tests can observe the wait without sleeping.
+  void pause(Duration wait) throws InterruptedException {
+    Thread.sleep(wait);
+  }
+
   private static final class ProviderFailure extends RuntimeException {
     ProviderFailure() {
       super("provider answered 5xx without a valid REJECTED body", null, false, false);
@@ -134,14 +178,19 @@ public class HttpTransactionProvider implements TransactionProvider {
   }
 
   // Spec D6: FAILED only for the causes proven not sent with this client: connection refused
-  // (ClosedChannelException) and an unresolvable host. Anything else is UNKNOWN.
+  // (ClosedChannelException), an unresolvable host and a connect timeout. Anything else is UNKNOWN.
+  // HttpConnectTimeoutException extends HttpTimeoutException, which is also the type of a timeout
+  // after the connection exists, so it is matched by its own type.
   static ProviderOutcome notSentOrUnknown(ResourceAccessException e) {
+    if (e.getCause() instanceof HttpConnectTimeoutException) {
+      return new ProviderOutcome.NotReached();
+    }
     if (e.getCause() instanceof ConnectException connect
         && (connect.getCause() instanceof ClosedChannelException
             || connect.getCause() instanceof UnresolvedAddressException)) {
       return new ProviderOutcome.NotReached();
     }
-    return new ProviderOutcome.Unknown();
+    return new ProviderOutcome.Unknown(e.getCause().getClass().getName());
   }
 
   private Answer send(ObjectNode request) {
@@ -155,23 +204,23 @@ public class HttpTransactionProvider implements TransactionProvider {
           try {
             body = JSON.readTree(response.getBody());
           } catch (JacksonIOException e) {
-            // The stream failed while the body was read: an I/O failure whatever the status, as
-            // for a timeout (spec D14). Same type as a failure before the headers.
-            throw new ResourceAccessException(
-                "I/O error while reading the provider response", e.getCause());
+            // The request was sent, so this is never NotReached, whatever the stream raised. It
+            // is a failure for the breaker whatever the status (spec D14).
+            return new Answer(new ProviderOutcome.Unknown(e.getCause().getClass().getName()), true);
           } catch (JacksonException e) {
             return new Answer(
-                new ProviderOutcome.Unknown(), response.getStatusCode().is5xxServerError());
+                unknownHttp(response.getStatusCode().value()),
+                response.getStatusCode().is5xxServerError());
           }
           if (response.getStatusCode().isError()) {
-            var outcome = rejected(body);
+            var outcome = rejected(body, response.getStatusCode().value());
             return new Answer(
                 outcome,
                 response.getStatusCode().is5xxServerError()
                     && !(outcome instanceof ProviderOutcome.Rejected));
           }
           if (response.getStatusCode().value() != 200) {
-            return new Answer(new ProviderOutcome.Unknown(), false);
+            return new Answer(unknownHttp(response.getStatusCode().value()), false);
           }
           return new Answer(approved(body), false);
         });
@@ -190,18 +239,18 @@ public class HttpTransactionProvider implements TransactionProvider {
         || transactionId.stringValue().contains("\u0000")
         || !balance.isNumber()
         || !executedAt.isString()) {
-      return new ProviderOutcome.Unknown();
+      return unknownHttp(200);
     }
     var amount = balance.decimalValue();
     if (amount.stripTrailingZeros().scale() > TransactionOrder.MONEY_SCALE
         || amount.abs().compareTo(TransactionOrder.NUMERIC_19_2_MAXIMUM) > 0) {
-      return new ProviderOutcome.Unknown();
+      return unknownHttp(200);
     }
     Instant instant;
     try {
       instant = Instant.parse(executedAt.stringValue());
     } catch (DateTimeParseException e) {
-      return new ProviderOutcome.Unknown();
+      return unknownHttp(200);
     }
     return new ProviderOutcome.Approved(
         transactionId.stringValue(),
@@ -211,22 +260,27 @@ public class HttpTransactionProvider implements TransactionProvider {
 
   // Spec D6: NUL is removed first, then the code must be non-blank, then both are cut by code
   // points so a surrogate pair is never split.
-  private static ProviderOutcome rejected(JsonNode body) {
+  private static ProviderOutcome rejected(JsonNode body, int status) {
     var code = body.path("code");
     var message = body.path("message");
     if (!"REJECTED".equals(body.path("status").stringValue(null))
         || !code.isString()
         || !(message.isMissingNode() || message.isNull() || message.isString())) {
-      return new ProviderOutcome.Unknown();
+      return unknownHttp(status);
     }
     var cleanCode = withoutNul(code.stringValue());
     if (cleanCode.isBlank()) {
-      return new ProviderOutcome.Unknown();
+      return unknownHttp(status);
     }
     var cleanMessage = message.isString() ? withoutNul(message.stringValue()) : null;
     return new ProviderOutcome.Rejected(
         truncate(cleanCode, MAX_CODE_CODE_POINTS),
         cleanMessage == null ? null : truncate(cleanMessage, MAX_MESSAGE_CODE_POINTS));
+  }
+
+  // The cause type names only the status: nothing from the body reaches the log (spec D10).
+  private static ProviderOutcome unknownHttp(int status) {
+    return new ProviderOutcome.Unknown("http-" + status);
   }
 
   private static String withoutNul(String value) {

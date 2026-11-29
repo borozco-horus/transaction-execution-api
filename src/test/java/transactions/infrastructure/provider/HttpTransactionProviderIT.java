@@ -19,7 +19,11 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -214,7 +218,7 @@ class HttpTransactionProviderIT {
   void rejectedCodeEmptyAfterRemovingNulIsUnknown(String code) {
     stubRejection(422, code, "Balance too low");
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest
@@ -277,7 +281,7 @@ class HttpTransactionProviderIT {
     stubResponse(
         httpStatus, approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -365,7 +369,7 @@ class HttpTransactionProviderIT {
   void approvedResponseBreakingAnInvariantIsUnknown(String body) {
     stubResponse(200, body);
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   // Exponents at the edge of the int range are classified, never thrown.
@@ -374,7 +378,7 @@ class HttpTransactionProviderIT {
   void approvedBalanceWithAnExtremeExponentIsUnknown(String balance) {
     stubResponse(200, approvedBody("\"provider-tx-1\"", balance, "\"2026-11-27T10:15:31Z\""));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
@@ -382,7 +386,7 @@ class HttpTransactionProviderIT {
     stubResponse(
         200, approvedBody("\"" + "t".repeat(129) + "\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -425,7 +429,7 @@ class HttpTransactionProviderIT {
 
       assertThat(provider.execute(pending()))
           .as("HTTP %d", httpStatus)
-          .isEqualTo(new ProviderOutcome.Unknown());
+          .isInstanceOf(ProviderOutcome.Unknown.class);
     }
   }
 
@@ -446,8 +450,17 @@ class HttpTransactionProviderIT {
 
       assertThat(provider.execute(pending()))
           .as("HTTP %d", httpStatus)
-          .isEqualTo(new ProviderOutcome.Unknown());
+          .isInstanceOf(ProviderOutcome.Unknown.class);
     }
+  }
+
+  // Spec D10, AC 71: the cause type of an answer is http- and its status, nothing of the body.
+  @Test
+  void errorResponseWithoutAValidBodyCarriesTheStatusAsTheCause() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH).willReturn(aResponse().withStatus(502).withBody("secret body text")));
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown("http-502"));
   }
 
   @Test
@@ -460,7 +473,7 @@ class HttpTransactionProviderIT {
                     .withHeader("Content-Type", "text/html")
                     .withBody("<html><body>Bad Gateway</body></html>")));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -480,7 +493,7 @@ class HttpTransactionProviderIT {
   void okResponseWithAnEmptyOrUnparseableBodyIsUnknown(String body) {
     stubResponse(200, body);
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest
@@ -509,7 +522,7 @@ class HttpTransactionProviderIT {
     var outcome = provider.execute(pending());
 
     wireMock.verify(0, anyRequestedFor(urlEqualTo(target)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
   }
 
@@ -521,6 +534,19 @@ class HttpTransactionProviderIT {
     provider.execute(pending());
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  // Spec D10, AC 71: the cause type of an I/O failure is the class name of the exception.
+  @Test
+  @Timeout(10)
+  void responseTimeoutCarriesTheTimeoutExceptionClassAsTheCause() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH).willReturn(aResponse().withStatus(200).withFixedDelay(2_000)));
+
+    var outcome = shortTimeoutProvider(URI.create(wireMock.baseUrl())).execute(pending());
+
+    assertThat(outcome)
+        .isEqualTo(new ProviderOutcome.Unknown("java.net.http.HttpTimeoutException"));
   }
 
   @Test
@@ -539,7 +565,7 @@ class HttpTransactionProviderIT {
     var outcome = shortTimeoutProvider(URI.create(wireMock.baseUrl())).execute(pending());
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
@@ -560,7 +586,7 @@ class HttpTransactionProviderIT {
     var elapsed = Duration.ofNanos(System.nanoTime() - started);
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
   }
 
@@ -583,7 +609,7 @@ class HttpTransactionProviderIT {
         new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(100)));
     var patient = new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(1500)));
 
-    assertThat(impatient.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(impatient.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(patient.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
   }
 
@@ -596,7 +622,7 @@ class HttpTransactionProviderIT {
     var outcome = provider.execute(pending());
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
@@ -620,6 +646,210 @@ class HttpTransactionProviderIT {
     var outcome = shortTimeoutProvider(URI.create("http://provider.invalid")).execute(pending());
 
     assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+  }
+
+  // A listening socket that never accepts, with a backlog of 1, stops answering SYNs once its
+  // accept queue is full (Linux): the next connection attempt never completes.
+  @Test
+  @Timeout(10)
+  void connectTimeoutIsNotReached() throws IOException {
+    var address = InetAddress.getLoopbackAddress();
+    var fillers = new ArrayList<Socket>();
+    try (var server = new ServerSocket(0, 1, address)) {
+      var unreachable = new InetSocketAddress(address, server.getLocalPort());
+      boolean full = false;
+      while (!full && fillers.size() < 10) {
+        var filler = new Socket();
+        fillers.add(filler);
+        try {
+          filler.connect(unreachable, 500);
+        } catch (SocketTimeoutException e) {
+          full = true;
+        }
+      }
+      assertThat(full).as("accept queue is full").isTrue();
+      var provider =
+          new HttpTransactionProvider(
+              new ProviderProperties(
+                  URI.create("http://" + address.getHostAddress() + ":" + server.getLocalPort()),
+                  Duration.ofMillis(300),
+                  Duration.ofSeconds(5),
+                  50,
+                  new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3)));
+
+      var outcome = provider.execute(pending());
+
+      assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    } finally {
+      for (var filler : fillers) {
+        filler.close();
+      }
+    }
+  }
+
+  @FunctionalInterface
+  private interface Pause {
+    void during(int waitNumber) throws InterruptedException;
+  }
+
+  private static final class RecordingProvider extends HttpTransactionProvider {
+    private final List<Duration> waits = new ArrayList<>();
+    private final Pause pause;
+
+    RecordingProvider(ProviderProperties properties, Pause pause) {
+      super(properties);
+      this.pause = pause;
+    }
+
+    @Override
+    void pause(Duration wait) throws InterruptedException {
+      waits.add(wait);
+      pause.during(waits.size());
+    }
+  }
+
+  private static int freePort() throws IOException {
+    try (var socket = new ServerSocket(0)) {
+      return socket.getLocalPort();
+    }
+  }
+
+  private static RecordingProvider refusedProvider(
+      int port, Duration connectTimeout, ProviderProperties.CircuitBreaker breaker, Pause pause) {
+    return new RecordingProvider(
+        new ProviderProperties(
+            URI.create("http://localhost:" + port),
+            connectTimeout,
+            Duration.ofMillis(5000),
+            50,
+            breaker),
+        pause);
+  }
+
+  private static final ProviderProperties.CircuitBreaker ROOMY_BREAKER =
+      new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3);
+
+  // Spec D19, AC 67.
+  @Test
+  @Timeout(20)
+  void refusedTwiceThenApprovedIsApprovedAfterTwoJitteredWaitsAndOneRequest() throws IOException {
+    int port = freePort();
+    var revived = new WireMockServer(options().port(port));
+    try {
+      var retrying =
+          refusedProvider(
+              port,
+              Duration.ofMillis(300),
+              ROOMY_BREAKER,
+              waitNumber -> {
+                if (waitNumber == 2) {
+                  revived.start();
+                  revived.stubFor(
+                      post(EXECUTE_PATH)
+                          .willReturn(
+                              aResponse()
+                                  .withStatus(200)
+                                  .withHeader("Content-Type", "application/json")
+                                  .withBody(
+                                      """
+                                      {"transactionId": "provider-tx-1", "status": "APPROVED",
+                                       "balance": 2500.00, "executedAt": "2026-11-27T10:15:31Z"}
+                                      """)));
+                }
+              });
+
+      var outcome = retrying.execute(pending());
+
+      assertThat(outcome).isInstanceOf(ProviderOutcome.Approved.class);
+      assertThat(retrying.waits).hasSize(2);
+      assertThat(retrying.waits.get(0)).isBetween(Duration.ofMillis(50), Duration.ofMillis(100));
+      assertThat(retrying.waits.get(1)).isBetween(Duration.ofMillis(100), Duration.ofMillis(200));
+      revived.verify(1, anyRequestedFor(urlEqualTo(EXECUTE_PATH)));
+      assertThat(revived.getAllServeEvents()).hasSize(1);
+    } finally {
+      revived.stop();
+    }
+  }
+
+  @Test
+  @Timeout(20)
+  void alwaysRefusedIsNotReachedAfterThreeAttemptsWithWaitsInsideTheJitterRange()
+      throws IOException {
+    var retrying =
+        refusedProvider(
+            freePort(),
+            Duration.ofMillis(300),
+            new ProviderProperties.CircuitBreaker(1000, 1000, 100, OPEN, 3),
+            waitNumber -> {});
+
+    var outcome = retrying.execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).hasSize(2);
+    // Repeated so that a missing lower or upper bound of the random wait cannot pass by chance.
+    for (int call = 0; call < 30; call++) {
+      retrying.execute(pending());
+    }
+    for (int i = 0; i < retrying.waits.size(); i += 2) {
+      assertThat(retrying.waits.get(i)).isBetween(Duration.ofMillis(50), Duration.ofMillis(100));
+      assertThat(retrying.waits.get(i + 1))
+          .isBetween(Duration.ofMillis(100), Duration.ofMillis(200));
+    }
+  }
+
+  @Test
+  @Timeout(20)
+  void noRetryStartsWhenTheTimeBoundDoesNotAllowIt() throws IOException {
+    var retrying =
+        new RecordingProvider(
+            new ProviderProperties(
+                URI.create("http://localhost:" + freePort()),
+                Duration.ofMillis(500),
+                Duration.ofMillis(500),
+                50,
+                ROOMY_BREAKER),
+            waitNumber -> {});
+
+    var outcome = retrying.execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).isEmpty();
+  }
+
+  @Test
+  @Timeout(20)
+  void circuitOpeningAfterAFailedAttemptEndsTheCallWithoutAnotherWait() throws IOException {
+    var retrying =
+        refusedProvider(
+            freePort(),
+            Duration.ofMillis(300),
+            new ProviderProperties.CircuitBreaker(2, 2, 100, OPEN, 3),
+            waitNumber -> {});
+
+    var outcome = retrying.execute(pending());
+
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).hasSize(1);
+  }
+
+  @Test
+  @Timeout(20)
+  void interruptedWaitIsNotReachedAndKeepsTheInterruptFlag() throws IOException {
+    var retrying =
+        refusedProvider(
+            freePort(),
+            Duration.ofMillis(300),
+            ROOMY_BREAKER,
+            waitNumber -> {
+              throw new InterruptedException();
+            });
+
+    var outcome = retrying.execute(pending());
+
+    // Thread.interrupted() also clears the flag for the tests that follow.
+    assertThat(Thread.interrupted()).isTrue();
+    assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    assertThat(retrying.waits).hasSize(1);
   }
 
   private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
@@ -671,10 +901,10 @@ class HttpTransactionProviderIT {
     var breaker = providerWith(50, new ProviderProperties.CircuitBreaker(2, 2, 100, SHORT_OPEN, 1));
     wireMock.stubFor(
         post(EXECUTE_PATH).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     wireMock.resetMappings();
     stubResponse(503, "overloaded");
-    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(executeRequests()).isEqualTo(2);
 
     assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());
@@ -757,8 +987,8 @@ class HttpTransactionProviderIT {
                   50,
                   new ProviderProperties.CircuitBreaker(2, 2, 100, OPEN, 1)));
 
-      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
-      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+      assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
+      assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
       assertThat(received.get()).isEqualTo(2);
 
       assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());

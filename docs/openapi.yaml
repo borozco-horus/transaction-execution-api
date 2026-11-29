@@ -19,7 +19,9 @@ paths:
         the business rules (spec D3). An invalid request never reaches the provider (R8).
         Status mapping (spec D2): 201 = EXECUTED or REJECTED; 202 = UNKNOWN or PENDING (the
         outcome at the provider is uncertain); 503 = FAILED (provider not reached) as a problem
-        with `transactionId`. The provider POST is never retried automatically (ADR 0001).
+        with `transactionId`. A provider POST that may have been sent is never retried (ADR 0001).
+        An attempt that sent nothing (connection refused, DNS failure, connect timeout) is tried
+        again inside the same call, at most twice (spec D19).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -27,8 +29,10 @@ paths:
           description: |
             ADR 0002, spec D8. At most one header field. A replay with the same key and the same
             content returns the stored transaction with the status code of its current status
-            (201, 202 or 503) and does not call the provider again. The same key with different
-            content is 409. Without a key there is no deduplication. After a 503 use a new key.
+            (201 or 202) and does not call the provider again. A replay of a FAILED transaction
+            (a 503 PROVIDER_NOT_REACHED) re-attempts it under the same id and answers with the new
+            outcome; of several simultaneous replays only one calls the provider (spec D20). The
+            same key with different content is 409. Without a key there is no deduplication.
           schema:
             type: string
             pattern: '^[\x21-\x7E]{1,64}$'
@@ -102,12 +106,14 @@ paths:
           description: |
             Invalid request (spec D3, D8). `field` is present for UNKNOWN_FIELD,
             INVALID_FIELD_VALUE, MISSING_FIELD and FIELD_TOO_LONG.
+            `detail` is a fixed sentence chosen by `code` and `field` (spec D21); it never echoes the
+            value that was sent and its wording is not a stable contract.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/RequestProblem'
               example:
-                detail: The request is not valid.
+                detail: type must be CREDIT or DEBIT.
                 status: 400
                 title: Invalid request
                 code: INVALID_FIELD_VALUE
@@ -139,7 +145,8 @@ paths:
         '503':
           description: |
             PROVIDER_NOT_REACHED: the provider was not reached and the transaction (FAILED) was
-            not executed; `transactionId` identifies it. SERVICE_UNAVAILABLE: the database was
+            not executed; `transactionId` identifies it, and sending the request again with the
+            same `Idempotency-Key` re-attempts it (spec D20). SERVICE_UNAVAILABLE: the database was
             unavailable before any id existed (spec D2).
           content:
             application/problem+json:
@@ -222,6 +229,8 @@ paths:
             INVALID_QUERY_PARAMETER (invalid value, repeated parameter or `page` × `limit` above
             10,000) and UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name.
             MALFORMED_REQUEST is an undecodable query string and has no `field` (spec D7).
+            `detail` is a fixed sentence chosen by `code` and `field` (spec D21); it never echoes the
+            value that was sent and its wording is not a stable contract.
           content:
             application/problem+json:
               schema:
@@ -275,7 +284,10 @@ paths:
                 rejectionCode: null
                 rejectionMessage: null
         '400':
-          description: The `id` is not a canonical UUID. No `field`; the value is not echoed (spec D12).
+          description: |
+            The `id` is not a canonical UUID. No `field`; the value is not echoed (spec D12).
+            `detail` is a fixed sentence chosen by `code` and `field` (spec D21); it never echoes the
+            value that was sent and its wording is not a stable contract.
           content:
             application/problem+json:
               schema:

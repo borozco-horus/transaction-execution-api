@@ -12,10 +12,12 @@ import org.slf4j.LoggerFactory;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
+import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
-// Log lines carry only the id, the outcome, the provider transaction id and the exception type:
-// exception messages from the database can echo row values such as accountId (spec D10).
+// Log lines carry only the id, the outcome, the provider transaction id and the cause type of an
+// UNKNOWN outcome (an HTTP status or an exception class name): exception messages from the
+// database can echo row values such as accountId (spec D10).
 public class ExecuteTransaction {
 
   private static final Logger log = LoggerFactory.getLogger(ExecuteTransaction.class);
@@ -39,7 +41,7 @@ public class ExecuteTransaction {
       String description,
       String idempotencyKey) {
     var order = new TransactionOrder(type, amount, currency);
-    var pending =
+    Transaction pending =
         Transaction.pending(
             UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
     if (idempotencyKey == null) {
@@ -47,9 +49,21 @@ public class ExecuteTransaction {
     } else {
       var requestHash = RequestHash.of(accountId.value(), order, description);
       if (!repository.insertIfKeyAbsent(pending, idempotencyKey, requestHash)) {
-        return storedForKey(idempotencyKey, requestHash);
+        var stored = storedForKey(idempotencyKey, requestHash);
+        if (stored.status() != TransactionStatus.FAILED) {
+          return stored;
+        }
+        // Spec D20: one conditional update decides which replay re-attempts the transaction.
+        if (!repository.markPendingIfFailed(stored.id())) {
+          return repository.findById(stored.id()).orElseThrow();
+        }
+        pending = stored.pendingAgain();
       }
     }
+    return callAndStore(pending);
+  }
+
+  private Transaction callAndStore(Transaction pending) {
     var completed =
         switch (callProvider(pending)) {
           case ProviderOutcome.Approved approved ->
@@ -57,7 +71,10 @@ public class ExecuteTransaction {
                   approved.transactionId(), approved.balance(), toMicros(approved.executedAt()));
           case ProviderOutcome.Rejected rejected ->
               pending.rejected(rejected.code(), rejected.message());
-          case ProviderOutcome.Unknown unknown -> pending.unknown();
+          case ProviderOutcome.Unknown unknown -> {
+            log.warn("Provider outcome UNKNOWN: id={}, cause={}", pending.id(), unknown.cause());
+            yield pending.unknown();
+          }
           case ProviderOutcome.NotReached notReached -> pending.failed();
         };
     boolean updated;
@@ -79,6 +96,10 @@ public class ExecuteTransaction {
     return persistedAfterMissedUpdate(pending, completed);
   }
 
+  // A conflict on the key means a committed row holds it: each repository statement is its own
+  // committed transaction, ON CONFLICT DO NOTHING waits for an insert in progress, the next read
+  // takes a new snapshot and rows are never deleted. A missing row means the data was changed
+  // from outside; it surfaces as a 500.
   private Transaction storedForKey(String idempotencyKey, byte[] requestHash) {
     var stored = repository.findByIdempotencyKey(idempotencyKey).orElseThrow();
     if (!MessageDigest.isEqual(stored.requestHash(), requestHash)) {
@@ -94,11 +115,7 @@ public class ExecuteTransaction {
     try {
       return provider.execute(pending);
     } catch (RuntimeException e) {
-      log.error(
-          "Provider call failed, outcome classified UNKNOWN: id={}, errorType={}",
-          pending.id(),
-          e.getClass().getName());
-      return new ProviderOutcome.Unknown();
+      return new ProviderOutcome.Unknown(e.getClass().getName());
     }
   }
 

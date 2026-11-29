@@ -264,8 +264,15 @@ class QueryTransactionsApiIT {
   }
 
   @ParameterizedTest
-  @CsvSource({"status,executed", "type,credit"})
-  void rejectsAnInvalidEnumParameterWithoutEchoingIt(String name, String value) throws Exception {
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "status | executed | status must be given once and be one of PENDING, EXECUTED, REJECTED,"
+            + " UNKNOWN, FAILED.",
+        "type | credit | type must be given once and be CREDIT or DEBIT."
+      })
+  void rejectsAnInvalidEnumParameterWithoutEchoingIt(String name, String value, String detail)
+      throws Exception {
     insertMixedRows();
 
     var response = get("/transactions?" + name + "=" + value);
@@ -276,6 +283,7 @@ class QueryTransactionsApiIT {
     JsonNode body = json.readTree(response.body());
     assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
     assertThat(body.get("field").stringValue()).isEqualTo(name);
+    assertThat(body.get("detail").stringValue()).isEqualTo(detail);
     assertThat(response.body()).doesNotContain(value);
   }
 
@@ -297,8 +305,14 @@ class QueryTransactionsApiIT {
     JsonNode body = json.readTree(response.body());
     assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
     assertThat(body.get("field").stringValue()).isEqualTo(name);
-    // Short values such as "0" are substrings of the status code, so check the free-text members.
-    assertThat(body.get("detail").stringValue()).doesNotContain(value);
+    // The fixed sentences of spec D21 contain numbers, so a short value such as "0" is a substring
+    // of them; the exact sentence is what proves that nothing was echoed.
+    assertThat(body.get("detail").stringValue())
+        .isEqualTo(
+            name.equals("page")
+                ? "page must be given once and be a whole number from 1 to 2147483647, and page"
+                    + " times limit must not exceed 10000."
+                : "limit must be given once and be a whole number from 1 to 100.");
     assertThat(body.get("title").stringValue()).doesNotContain(value);
     assertThat(body.propertyNames())
         .containsExactlyInAnyOrder("detail", "status", "title", "code", "field");
@@ -410,6 +424,9 @@ class QueryTransactionsApiIT {
     assertThat(raw).containsIgnoringCase("Content-Type: application/problem+json");
     JsonNode body = json.readTree(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
     assertThat(body.get("code").stringValue()).isEqualTo("MALFORMED_REQUEST");
+    assertThat(body.get("detail").stringValue())
+        .isEqualTo(
+            "The query string must be valid percent-encoded UTF-8 and every parameter needs a name.");
     assertThat(body.has("field")).isFalse();
     assertThat(raw).doesNotContain("ZZ", "%C3");
     assertThat(get("/transactions").statusCode()).isEqualTo(200);
