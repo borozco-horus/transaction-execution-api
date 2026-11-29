@@ -102,12 +102,14 @@ paths:
           description: |
             Invalid request (spec D3, D8). `field` is present for UNKNOWN_FIELD,
             INVALID_FIELD_VALUE, MISSING_FIELD and FIELD_TOO_LONG.
+            `detail` is a fixed sentence chosen by `code` and `field` (spec D21); it never echoes the
+            value that was sent and its wording is not a stable contract.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/RequestProblem'
               example:
-                detail: The request is not valid.
+                detail: type must be CREDIT or DEBIT.
                 status: 400
                 title: Invalid request
                 code: INVALID_FIELD_VALUE
@@ -222,6 +224,8 @@ paths:
             INVALID_QUERY_PARAMETER (invalid value, repeated parameter or `page` × `limit` above
             10,000) and UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name.
             MALFORMED_REQUEST is an undecodable query string and has no `field` (spec D7).
+            `detail` is a fixed sentence chosen by `code` and `field` (spec D21); it never echoes the
+            value that was sent and its wording is not a stable contract.
           content:
             application/problem+json:
               schema:
@@ -275,7 +279,10 @@ paths:
                 rejectionCode: null
                 rejectionMessage: null
         '400':
-          description: The `id` is not a canonical UUID. No `field`; the value is not echoed (spec D12).
+          description: |
+            The `id` is not a canonical UUID. No `field`; the value is not echoed (spec D12).
+            `detail` is a fixed sentence chosen by `code` and `field` (spec D21); it never echoes the
+            value that was sent and its wording is not a stable contract.
           content:
             application/problem+json:
               schema:

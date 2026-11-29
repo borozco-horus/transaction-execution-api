@@ -38,6 +38,66 @@ class ApiExceptionHandler {
           TransactionViolation.ACCOUNT_ID_TOO_LONG, InvalidRequestException.FIELD_TOO_LONG,
           TransactionViolation.INVALID_ACCOUNT_ID, InvalidRequestException.INVALID_FIELD_VALUE);
 
+  // Spec D21: the fixed detail of a 400 by "code/field", or by "code" alone when the field is any
+  // or absent. Sentences never include the received value, a parser message or a client name.
+  private static final String GENERIC_DETAIL = "The request is not valid.";
+  private static final String QUERY_STRING_DETAIL =
+      "The query string must be valid percent-encoded UTF-8 and every parameter needs a name.";
+  private static final Map<String, String> BAD_REQUEST_DETAILS =
+      Map.ofEntries(
+          Map.entry(
+              "MALFORMED_REQUEST",
+              "The request body must be one JSON object without duplicate keys."),
+          Map.entry(
+              "UNKNOWN_FIELD",
+              "The field is not allowed. Allowed fields: accountId, type, amount, currency,"
+                  + " description."),
+          Map.entry("MISSING_FIELD/accountId", "accountId is required and must not be blank."),
+          Map.entry("MISSING_FIELD/type", "type is required."),
+          Map.entry("MISSING_FIELD/amount", "amount is required."),
+          Map.entry("MISSING_FIELD/currency", "currency is required and must not be blank."),
+          Map.entry(
+              "INVALID_FIELD_VALUE/accountId",
+              "accountId must be a string without the NUL character."),
+          Map.entry("INVALID_FIELD_VALUE/type", "type must be CREDIT or DEBIT."),
+          Map.entry("INVALID_FIELD_VALUE/amount", "amount must be a JSON number."),
+          Map.entry(
+              "INVALID_FIELD_VALUE/currency",
+              "currency must be a string without the NUL character."),
+          Map.entry(
+              "INVALID_FIELD_VALUE/description",
+              "description must be a string without the NUL character, or null."),
+          Map.entry("FIELD_TOO_LONG/accountId", "accountId must have at most 64 characters."),
+          Map.entry("FIELD_TOO_LONG/description", "description must have at most 255 characters."),
+          Map.entry(
+              "INVALID_IDEMPOTENCY_KEY",
+              "Idempotency-Key must be sent once and have 1 to 64 printable ASCII characters"
+                  + " without spaces."),
+          Map.entry(
+              "INVALID_TRANSACTION_ID",
+              "The transaction id must be a UUID written as 8-4-4-4-12 hexadecimal digits."),
+          Map.entry(
+              "INVALID_QUERY_PARAMETER/accountId",
+              "accountId must be given once, not blank, with at most 64 characters and without"
+                  + " the NUL character."),
+          Map.entry(
+              "INVALID_QUERY_PARAMETER/status",
+              "status must be given once and be one of PENDING, EXECUTED, REJECTED, UNKNOWN,"
+                  + " FAILED."),
+          Map.entry(
+              "INVALID_QUERY_PARAMETER/type", "type must be given once and be CREDIT or DEBIT."),
+          Map.entry(
+              "INVALID_QUERY_PARAMETER/page",
+              "page must be given once and be a whole number from 1 to 2147483647, and page"
+                  + " times limit must not exceed 10000."),
+          Map.entry(
+              "INVALID_QUERY_PARAMETER/limit",
+              "limit must be given once and be a whole number from 1 to 100."),
+          Map.entry(
+              "UNKNOWN_QUERY_PARAMETER",
+              "The query parameter is not allowed. Allowed parameters: accountId, status, type,"
+                  + " page, limit."));
+
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
     if (ACCOUNT_ID_CODES.containsKey(e.violation())) {
@@ -107,7 +167,7 @@ class ApiExceptionHandler {
   // dropped.
   @ExceptionHandler(InvalidParameterException.class)
   ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
-    return badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
+    return badRequest(InvalidRequestException.MALFORMED_REQUEST, null, QUERY_STRING_DETAIL);
   }
 
   // Spec D10, D18 and AC 44: the exception type, the root cause type, the SQLState and the stack
@@ -176,8 +236,15 @@ class ApiExceptionHandler {
   }
 
   private static ResponseEntity<ProblemDetail> badRequest(String code, String field) {
-    var problem =
-        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The request is not valid.");
+    var detail =
+        BAD_REQUEST_DETAILS.getOrDefault(
+            code + "/" + field, BAD_REQUEST_DETAILS.getOrDefault(code, GENERIC_DETAIL));
+    return badRequest(code, field, detail);
+  }
+
+  private static ResponseEntity<ProblemDetail> badRequest(
+      String code, String field, String detail) {
+    var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
     problem.setTitle("Invalid request");
     problem.setProperty("code", code);
     if (field != null) {

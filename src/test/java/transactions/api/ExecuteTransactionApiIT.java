@@ -555,6 +555,7 @@ class ExecuteTransactionApiIT {
     JsonNode body = json.readTree(response.body());
     assertThat(body.get("code").stringValue()).isEqualTo("INVALID_FIELD_VALUE");
     assertThat(body.get("field").stringValue()).isEqualTo("type");
+    assertThat(body.get("detail").stringValue()).isEqualTo("type must be CREDIT or DEBIT.");
     PROVIDER.verify(0, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
     assertThat(jdbc.sql("SELECT count(*) FROM transactions").query(Long.class).single()).isZero();
   }
