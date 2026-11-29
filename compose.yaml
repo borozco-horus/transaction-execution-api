@@ -47,8 +47,9 @@ services:
     command: ["--disable-banner"]
     ports:
       - "127.0.0.1:${PROVIDER_PORT:?set PROVIDER_PORT in .env}:8080"
+    # Healthy only with stubs loaded: without them WireMock answers 404 and every transaction is UNKNOWN.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/__admin/health"]
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8080/__admin/mappings?limit=1' | grep -Eq '\"total\" *: *[1-9]'"]
       interval: 5s
       timeout: 3s
       retries: 10

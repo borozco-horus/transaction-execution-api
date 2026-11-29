@@ -28,7 +28,7 @@ This starts three services, with every port bound to `127.0.0.1` (host ports are
 | `postgres` | `POSTGRES_PORT` (5432) | PostgreSQL 18.7. Flyway applies the migrations when the app starts. |
 | `provider` | `PROVIDER_PORT` (8089) | WireMock 3.13.2 serving `POST /provider/v1/execute`. The image is built by [`wiremock/Dockerfile`](wiremock/Dockerfile), which copies in [`wiremock/mappings`](wiremock/mappings), so `--build` picks up changed stubs. |
 
-Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /transactions?limit=1`, so it also checks the database.
+Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /transactions?limit=1`, so it also checks the database. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
 
 `docker compose` stops before creating any container if `.env` is missing or a key is empty, and it names the key (`required variable APP_PORT is missing a value`).
 
