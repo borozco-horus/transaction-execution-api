@@ -29,6 +29,7 @@ class ApiExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
   private static final int MAX_FIELD_LENGTH = 64;
+  private static final int MAX_LOGGED_FRAMES = 50;
   // Spec D13: the accountId violations are request errors that keep the codes of the JSON-shape
   // checks; every other violation is its own code.
   private static final Map<TransactionViolation, String> ACCOUNT_ID_CODES =
@@ -109,9 +110,10 @@ class ApiExceptionHandler {
     return badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
   }
 
-  // Spec D10, D18 and AC 44: only the exception type, the root cause type and the SQLState are
-  // logged. Messages from the database or the driver can echo row values such as accountId, so
-  // neither the message nor the trace is kept.
+  // Spec D10, D18 and AC 44: the exception type, the root cause type, the SQLState and the stack
+  // frames of the root cause are logged. Messages from the database or the driver can echo row
+  // values such as accountId, so no message is kept and the exception is never passed to the
+  // logger.
   @ExceptionHandler(Exception.class)
   ResponseEntity<Object> unexpected(Exception e) {
     // Spring's own errors (404, 405, ...) keep their status, headers and body.
@@ -120,7 +122,7 @@ class ApiExceptionHandler {
           .headers(spring.getHeaders())
           .body(spring.getBody());
     }
-    log.error("Unexpected error: {}", describe(e));
+    log.error("Unexpected error: {}{}", describe(e), rootCauseFrames(e));
     var problem =
         ProblemDetail.forStatusAndDetail(
             HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
@@ -129,7 +131,7 @@ class ApiExceptionHandler {
     return ResponseEntity.internalServerError().body(problem);
   }
 
-  // Spec D18: types and the SQLState only, never a message, a trace or a value.
+  // Spec D18: types and the SQLState only, never a message or a value.
   private static String describe(Throwable error) {
     var chain = causeChain(error);
     var sqlState =
@@ -143,6 +145,19 @@ class ApiExceptionHandler {
             error.getClass().getName(),
             chain.getLast().getClass().getName(),
             sqlState == null ? "-" : sqlState);
+  }
+
+  // Spec D18: class, method and line of each frame, never a message or a frame argument.
+  private static String rootCauseFrames(Throwable error) {
+    var frames = causeChain(error).getLast().getStackTrace();
+    var text = new StringBuilder();
+    for (var i = 0; i < Math.min(frames.length, MAX_LOGGED_FRAMES); i++) {
+      text.append(
+          "\nat %s.%s:%d"
+              .formatted(
+                  frames[i].getClassName(), frames[i].getMethodName(), frames[i].getLineNumber()));
+    }
+    return text.toString();
   }
 
   // A cause cycle ends the chain at the first repeated throwable.

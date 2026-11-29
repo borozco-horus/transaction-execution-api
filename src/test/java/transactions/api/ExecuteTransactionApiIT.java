@@ -628,10 +628,19 @@ class ExecuteTransactionApiIT {
               event -> assertThat(rendered(event)).doesNotContain(accountId, amount, description));
       assertThat(logs.list)
           .filteredOn(event -> event.getLevel() == Level.ERROR)
-          .extracting(ILoggingEvent::getFormattedMessage)
-          .containsExactly(
-              "Unexpected error: errorType=org.springframework.dao.DataIntegrityViolationException,"
-                  + " rootCauseType=org.postgresql.util.PSQLException, sqlState=23514");
+          .singleElement()
+          .satisfies(event -> {
+            var lines = event.getFormattedMessage().lines().toList();
+            assertThat(lines.getFirst())
+                .isEqualTo(
+                    "Unexpected error:"
+                        + " errorType=org.springframework.dao.DataIntegrityViolationException,"
+                        + " rootCauseType=org.postgresql.util.PSQLException, sqlState=23514");
+            assertThat(lines.subList(1, lines.size()))
+                .isNotEmpty()
+                .hasSizeLessThanOrEqualTo(50)
+                .allSatisfy(line -> assertThat(line).matches("at [\\w.$<>]+\\.[\\w$<>]+:-?\\d+"));
+          });
       assertThat(logs.list)
           .filteredOn(event -> event.getLevel() == Level.ERROR)
           .allSatisfy(event -> assertThat(event.getThrowableProxy()).isNull());
