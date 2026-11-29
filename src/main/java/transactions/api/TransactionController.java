@@ -67,11 +67,11 @@ class TransactionController {
     if (request == null) {
       throw new InvalidRequestException("MALFORMED_REQUEST", null);
     }
-    request.requireFields();
+    var accountId = request.requireFields();
     var idempotencyKey = idempotencyKey(headers);
     var transaction =
         executeTransaction.execute(
-            request.accountId(),
+            accountId,
             request.transactionType(),
             request.amount(),
             request.currency(),

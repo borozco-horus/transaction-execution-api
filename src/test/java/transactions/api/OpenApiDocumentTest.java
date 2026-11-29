@@ -117,7 +117,9 @@ class OpenApiDocumentTest {
     documented.addAll(codes("post", "422"));
 
     var violations =
-        Arrays.stream(TransactionViolation.values()).map(Enum::name).collect(Collectors.toSet());
+        Arrays.stream(TransactionViolation.values())
+            .map(ApiExceptionHandler::codeFor)
+            .collect(Collectors.toSet());
     assertThat(documented).containsAll(violations);
   }
 

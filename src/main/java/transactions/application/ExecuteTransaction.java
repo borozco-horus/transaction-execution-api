@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
@@ -31,7 +32,7 @@ public class ExecuteTransaction {
   }
 
   public Transaction execute(
-      String accountId,
+      AccountId accountId,
       TransactionType type,
       BigDecimal amount,
       String currency,
@@ -44,7 +45,7 @@ public class ExecuteTransaction {
     if (idempotencyKey == null) {
       repository.insert(pending);
     } else {
-      var requestHash = RequestHash.of(accountId, order, description);
+      var requestHash = RequestHash.of(accountId.value(), order, description);
       if (!repository.insertIfKeyAbsent(pending, idempotencyKey, requestHash)) {
         return storedForKey(idempotencyKey, requestHash);
       }

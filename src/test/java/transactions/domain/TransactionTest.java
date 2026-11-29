@@ -38,7 +38,7 @@ class TransactionTest {
   private static Transaction pending() {
     return Transaction.pending(
         UUID.randomUUID(),
-        "account-1",
+        new AccountId("account-1"),
         new TransactionOrder(TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN"),
         null,
         NOW);

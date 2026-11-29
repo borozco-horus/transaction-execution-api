@@ -5,8 +5,10 @@ import java.util.Arrays;
 import java.util.Set;
 import org.springframework.util.MultiValueMap;
 import transactions.application.TransactionFilter;
+import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
+import transactions.domain.TransactionViolationException;
 
 class TransactionQueryParameters {
 
@@ -49,18 +51,16 @@ class TransactionQueryParameters {
     return values.getFirst();
   }
 
-  // Spec D7: same limits as the accountId of a request, counted in code points; PostgreSQL text
-  // cannot store U+0000. The value is used as received, with no trimming.
+  // Spec D7: the filter follows the accountId rules of a request, whatever the violation.
   private static String accountId(String value) {
     if (value == null) {
       return null;
     }
-    if (value.isBlank()
-        || value.codePointCount(0, value.length()) > ExecuteTransactionRequest.MAX_ACCOUNT_ID_LENGTH
-        || value.indexOf('\u0000') >= 0) {
+    try {
+      return new AccountId(value).value();
+    } catch (TransactionViolationException e) {
       throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "accountId");
     }
-    return value;
   }
 
   // Spec D7: names match exactly, with no case folding or trimming.

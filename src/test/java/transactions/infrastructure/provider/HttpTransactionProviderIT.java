@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.application.ProviderOutcome;
+import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
@@ -106,7 +107,7 @@ class HttpTransactionProviderIT {
     provider.execute(
         Transaction.pending(
             UUID.randomUUID(),
-            "account-1",
+            new AccountId("account-1"),
             order,
             null,
             Instant.parse("2026-11-27T10:15:30.123456Z")));
@@ -657,7 +658,7 @@ class HttpTransactionProviderIT {
   private static Transaction pending() {
     return Transaction.pending(
         UUID.randomUUID(),
-        "account-1",
+        new AccountId("account-1"),
         new TransactionOrder(TransactionType.CREDIT, new BigDecimal("1500.00"), "MXN"),
         "Payroll",
         Instant.parse("2026-11-27T10:15:30.123456Z"));

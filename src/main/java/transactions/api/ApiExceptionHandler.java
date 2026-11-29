@@ -1,5 +1,6 @@
 package transactions.api;
 
+import java.util.Map;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,13 +24,23 @@ class ApiExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
   private static final int MAX_FIELD_LENGTH = 64;
+  // Spec D13: the accountId violations are request errors that keep the codes of the JSON-shape
+  // checks; every other violation is its own code.
+  private static final Map<TransactionViolation, String> ACCOUNT_ID_CODES =
+      Map.of(
+          TransactionViolation.BLANK_ACCOUNT_ID, "MISSING_FIELD",
+          TransactionViolation.ACCOUNT_ID_TOO_LONG, "FIELD_TOO_LONG",
+          TransactionViolation.INVALID_ACCOUNT_ID, "INVALID_FIELD_VALUE");
 
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
+    if (ACCOUNT_ID_CODES.containsKey(e.violation())) {
+      return badRequest(codeFor(e.violation()), "accountId");
+    }
     var status = statusFor(e.violation());
     var problem = ProblemDetail.forStatusAndDetail(status, detailFor(e.violation()));
     problem.setTitle("Invalid transaction");
-    problem.setProperty("code", e.violation().name());
+    problem.setProperty("code", codeFor(e.violation()));
     return ResponseEntity.status(status).body(problem);
   }
 
@@ -135,12 +146,18 @@ class ApiExceptionHandler {
         : field.substring(0, field.offsetByCodePoints(0, MAX_FIELD_LENGTH));
   }
 
+  static String codeFor(TransactionViolation violation) {
+    return ACCOUNT_ID_CODES.getOrDefault(violation, violation.name());
+  }
+
   // Spec D3: 422 only for business rules R5 to R7; scale and range are request errors.
   private static HttpStatus statusFor(TransactionViolation violation) {
     return switch (violation) {
       case AMOUNT_TOO_LOW, DEBIT_LIMIT_EXCEEDED, UNSUPPORTED_CURRENCY ->
           HttpStatus.UNPROCESSABLE_CONTENT;
       case INVALID_AMOUNT_SCALE, AMOUNT_OUT_OF_RANGE -> HttpStatus.BAD_REQUEST;
+      case BLANK_ACCOUNT_ID, ACCOUNT_ID_TOO_LONG, INVALID_ACCOUNT_ID ->
+          throw new IllegalArgumentException(violation.name());
     };
   }
 
@@ -151,6 +168,8 @@ class ApiExceptionHandler {
       case UNSUPPORTED_CURRENCY -> "Only MXN is accepted.";
       case INVALID_AMOUNT_SCALE -> "amount must have at most 2 decimal places.";
       case AMOUNT_OUT_OF_RANGE -> "amount is outside the supported range.";
+      case BLANK_ACCOUNT_ID, ACCOUNT_ID_TOO_LONG, INVALID_ACCOUNT_ID ->
+          throw new IllegalArgumentException(violation.name());
     };
   }
 }

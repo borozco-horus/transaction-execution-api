@@ -43,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import transactions.TestcontainersConfiguration;
 import transactions.application.TransactionRepository;
+import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
@@ -788,7 +789,7 @@ class ExecuteTransactionApiIT {
 
     assertThat(limits)
         .containsExactlyInAnyOrder(
-            Map.entry("account_id", ExecuteTransactionRequest.MAX_ACCOUNT_ID_LENGTH),
+            Map.entry("account_id", AccountId.MAX_LENGTH),
             Map.entry("description", ExecuteTransactionRequest.MAX_DESCRIPTION_LENGTH));
   }
 

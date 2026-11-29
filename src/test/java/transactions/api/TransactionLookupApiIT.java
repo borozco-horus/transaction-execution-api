@@ -29,6 +29,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 import transactions.application.TransactionRepository;
+import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
@@ -98,7 +99,7 @@ class TransactionLookupApiIT {
     var failed =
         Transaction.pending(
                 UUID.randomUUID(),
-                "account-1",
+                new AccountId("account-1"),
                 new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
                 null,
                 Instant.parse("2026-11-27T10:15:30Z"))
