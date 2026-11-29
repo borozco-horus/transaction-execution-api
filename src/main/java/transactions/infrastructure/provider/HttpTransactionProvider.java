@@ -204,10 +204,9 @@ public class HttpTransactionProvider implements TransactionProvider {
           try {
             body = JSON.readTree(response.getBody());
           } catch (JacksonIOException e) {
-            // The stream failed while the body was read: an I/O failure whatever the status, as
-            // for a timeout (spec D14). Same type as a failure before the headers.
-            throw new ResourceAccessException(
-                "I/O error while reading the provider response", e.getCause());
+            // The request was sent, so this is never NotReached, whatever the stream raised. It
+            // is a failure for the breaker whatever the status (spec D14).
+            return new Answer(new ProviderOutcome.Unknown(e.getCause().getClass().getName()), true);
           } catch (JacksonException e) {
             return new Answer(
                 unknownHttp(response.getStatusCode().value()),
@@ -223,12 +222,12 @@ public class HttpTransactionProvider implements TransactionProvider {
           if (response.getStatusCode().value() != 200) {
             return new Answer(unknownHttp(response.getStatusCode().value()), false);
           }
-          return new Answer(approved(body, 200), false);
+          return new Answer(approved(body), false);
         });
   }
 
   // Spec D6: anything short of a valid APPROVED is UNKNOWN. The balance is never rounded.
-  private static ProviderOutcome approved(JsonNode body, int status) {
+  private static ProviderOutcome approved(JsonNode body) {
     var transactionId = body.path("transactionId");
     var balance = body.path("balance");
     var executedAt = body.path("executedAt");
@@ -240,18 +239,18 @@ public class HttpTransactionProvider implements TransactionProvider {
         || transactionId.stringValue().contains("\u0000")
         || !balance.isNumber()
         || !executedAt.isString()) {
-      return unknownHttp(status);
+      return unknownHttp(200);
     }
     var amount = balance.decimalValue();
     if (amount.stripTrailingZeros().scale() > TransactionOrder.MONEY_SCALE
         || amount.abs().compareTo(TransactionOrder.NUMERIC_19_2_MAXIMUM) > 0) {
-      return unknownHttp(status);
+      return unknownHttp(200);
     }
     Instant instant;
     try {
       instant = Instant.parse(executedAt.stringValue());
     } catch (DateTimeParseException e) {
-      return unknownHttp(status);
+      return unknownHttp(200);
     }
     return new ProviderOutcome.Approved(
         transactionId.stringValue(),
