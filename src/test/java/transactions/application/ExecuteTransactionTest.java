@@ -122,7 +122,7 @@ class ExecuteTransactionTest {
 
   @Test
   void unknownOutcomeIsStoredAsUnknown() {
-    provider.respondWith(new ProviderOutcome.Unknown());
+    provider.respondWith(new ProviderOutcome.Unknown("http-502"));
 
     Transaction result = executeCredit();
 
@@ -146,7 +146,7 @@ class ExecuteTransactionTest {
 
   @Test
   void resultKeepsTheIdAndOrderOfThePendingTransaction() {
-    provider.respondWith(new ProviderOutcome.Unknown());
+    provider.respondWith(new ProviderOutcome.Unknown("http-502"));
 
     Transaction result = executeCredit();
 
@@ -159,7 +159,7 @@ class ExecuteTransactionTest {
 
   @Test
   void whenTheFinalUpdateMatchesNoRowItRespondsWithThePersistedStatusAndLogsTheAnomaly() {
-    provider.respondWith(new ProviderOutcome.Unknown());
+    provider.respondWith(new ProviderOutcome.Unknown("http-502"));
     var otherWriterResult = new Transaction[1];
     provider.duringCall(pending -> {
       otherWriterResult[0] =
@@ -171,8 +171,8 @@ class ExecuteTransactionTest {
 
     assertThat(result).isEqualTo(otherWriterResult[0]);
     assertThat(repository.rows()).containsExactly(otherWriterResult[0]);
-    assertThat(logs.list).hasSize(1);
-    String line = logs.list.getFirst().getFormattedMessage();
+    assertThat(logs.list).hasSize(2);
+    String line = logs.list.getLast().getFormattedMessage();
     assertThat(line).contains(result.id().toString(), "UNKNOWN", "EXECUTED");
     assertThat(line).doesNotContain("account-1");
   }
@@ -199,7 +199,7 @@ class ExecuteTransactionTest {
     Transaction result = executeCredit();
 
     assertThat(result).isEqualTo(provider.requests().getFirst());
-    assertThat(logs.list).hasSize(1);
+    assertThat(logs.list).hasSize(2);
   }
 
   @Test
@@ -210,9 +210,12 @@ class ExecuteTransactionTest {
     Transaction result = executeCredit();
 
     assertThat(result).isEqualTo(provider.requests().getFirst());
-    assertOneLogLineWithoutSensitiveData(result, "UNKNOWN");
-    assertThat(logs.list.getFirst().getFormattedMessage())
-        .contains(IllegalStateException.class.getName());
+    assertThat(logs.list).hasSize(2);
+    var anomaly = logs.list.getLast();
+    assertThat(anomaly.getFormattedMessage())
+        .contains(result.id().toString(), "UNKNOWN", IllegalStateException.class.getName())
+        .doesNotContain("account-1", "1500.00");
+    assertThat(anomaly.getThrowableProxy()).isNull();
   }
 
   @Test
@@ -230,7 +233,7 @@ class ExecuteTransactionTest {
     assertThat(repository.rows()).containsExactly(result);
     assertThat(logs.list).hasSize(1);
     var line = logs.list.getFirst();
-    assertThat(line.getLevel()).isEqualTo(Level.ERROR);
+    assertThat(line.getLevel()).isEqualTo(Level.WARN);
     assertThat(line.getThrowableProxy()).isNull();
     assertThat(line.getFormattedMessage())
         .contains(result.id().toString(), "UNKNOWN", IllegalStateException.class.getName())
@@ -276,7 +279,32 @@ class ExecuteTransactionTest {
   }
 
   @Test
+  void anUnknownOutcomeWritesOneWarnLineWithTheIdAndTheCauseOnly() {
+    provider.respondWith(new ProviderOutcome.Unknown("http-502"));
+
+    var result =
+        executeTransaction.execute(
+            new AccountId("distinct-account-77"),
+            TransactionType.CREDIT,
+            new BigDecimal("4321.09"),
+            "MXN",
+            "distinct description",
+            null);
+
+    assertThat(logs.list)
+        .singleElement()
+        .satisfies(line -> {
+          assertThat(line.getLevel()).isEqualTo(Level.WARN);
+          assertThat(line.getFormattedMessage())
+              .contains(result.id().toString(), "http-502")
+              .doesNotContain("distinct-account-77", "4321.09", "distinct description");
+        });
+  }
+
+  @Test
   void aSuccessfulFinalUpdateLogsNothing() {
+    provider.respondWith(
+        new ProviderOutcome.Approved("provider-tx-1", new BigDecimal("2500.00"), NOW));
     executeCredit();
 
     assertThat(logs.list).isEmpty();

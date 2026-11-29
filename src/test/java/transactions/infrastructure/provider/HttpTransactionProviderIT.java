@@ -218,7 +218,7 @@ class HttpTransactionProviderIT {
   void rejectedCodeEmptyAfterRemovingNulIsUnknown(String code) {
     stubRejection(422, code, "Balance too low");
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest
@@ -281,7 +281,7 @@ class HttpTransactionProviderIT {
     stubResponse(
         httpStatus, approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -369,7 +369,7 @@ class HttpTransactionProviderIT {
   void approvedResponseBreakingAnInvariantIsUnknown(String body) {
     stubResponse(200, body);
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   // Exponents at the edge of the int range are classified, never thrown.
@@ -378,7 +378,7 @@ class HttpTransactionProviderIT {
   void approvedBalanceWithAnExtremeExponentIsUnknown(String balance) {
     stubResponse(200, approvedBody("\"provider-tx-1\"", balance, "\"2026-11-27T10:15:31Z\""));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
@@ -386,7 +386,7 @@ class HttpTransactionProviderIT {
     stubResponse(
         200, approvedBody("\"" + "t".repeat(129) + "\"", "2500.00", "\"2026-11-27T10:15:31Z\""));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -429,7 +429,7 @@ class HttpTransactionProviderIT {
 
       assertThat(provider.execute(pending()))
           .as("HTTP %d", httpStatus)
-          .isEqualTo(new ProviderOutcome.Unknown());
+          .isInstanceOf(ProviderOutcome.Unknown.class);
     }
   }
 
@@ -450,8 +450,17 @@ class HttpTransactionProviderIT {
 
       assertThat(provider.execute(pending()))
           .as("HTTP %d", httpStatus)
-          .isEqualTo(new ProviderOutcome.Unknown());
+          .isInstanceOf(ProviderOutcome.Unknown.class);
     }
+  }
+
+  // Spec D10, AC 71: the cause type of an answer is http- and its status, nothing of the body.
+  @Test
+  void errorResponseWithoutAValidBodyCarriesTheStatusAsTheCause() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH).willReturn(aResponse().withStatus(502).withBody("secret body text")));
+
+    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown("http-502"));
   }
 
   @Test
@@ -464,7 +473,7 @@ class HttpTransactionProviderIT {
                     .withHeader("Content-Type", "text/html")
                     .withBody("<html><body>Bad Gateway</body></html>")));
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -484,7 +493,7 @@ class HttpTransactionProviderIT {
   void okResponseWithAnEmptyOrUnparseableBodyIsUnknown(String body) {
     stubResponse(200, body);
 
-    assertThat(provider.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(provider.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @ParameterizedTest
@@ -513,7 +522,7 @@ class HttpTransactionProviderIT {
     var outcome = provider.execute(pending());
 
     wireMock.verify(0, anyRequestedFor(urlEqualTo(target)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
   }
 
@@ -525,6 +534,19 @@ class HttpTransactionProviderIT {
     provider.execute(pending());
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
+  }
+
+  // Spec D10, AC 71: the cause type of an I/O failure is the class name of the exception.
+  @Test
+  @Timeout(10)
+  void responseTimeoutCarriesTheTimeoutExceptionClassAsTheCause() {
+    wireMock.stubFor(
+        post(EXECUTE_PATH).willReturn(aResponse().withStatus(200).withFixedDelay(2_000)));
+
+    var outcome = shortTimeoutProvider(URI.create(wireMock.baseUrl())).execute(pending());
+
+    assertThat(outcome)
+        .isEqualTo(new ProviderOutcome.Unknown("java.net.http.HttpTimeoutException"));
   }
 
   @Test
@@ -543,7 +565,7 @@ class HttpTransactionProviderIT {
     var outcome = shortTimeoutProvider(URI.create(wireMock.baseUrl())).execute(pending());
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
@@ -564,7 +586,7 @@ class HttpTransactionProviderIT {
     var elapsed = Duration.ofNanos(System.nanoTime() - started);
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
   }
 
@@ -587,7 +609,7 @@ class HttpTransactionProviderIT {
         new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(100)));
     var patient = new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(1500)));
 
-    assertThat(impatient.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(impatient.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(patient.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
   }
 
@@ -600,7 +622,7 @@ class HttpTransactionProviderIT {
     var outcome = provider.execute(pending());
 
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
-    assertThat(outcome).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(outcome).isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
@@ -879,10 +901,10 @@ class HttpTransactionProviderIT {
     var breaker = providerWith(50, new ProviderProperties.CircuitBreaker(2, 2, 100, SHORT_OPEN, 1));
     wireMock.stubFor(
         post(EXECUTE_PATH).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
-    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     wireMock.resetMappings();
     stubResponse(503, "overloaded");
-    assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+    assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(executeRequests()).isEqualTo(2);
 
     assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());
@@ -965,8 +987,8 @@ class HttpTransactionProviderIT {
                   50,
                   new ProviderProperties.CircuitBreaker(2, 2, 100, OPEN, 1)));
 
-      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
-      assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.Unknown());
+      assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
+      assertThat(breaker.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
       assertThat(received.get()).isEqualTo(2);
 
       assertThat(breaker.execute(pending())).isEqualTo(new ProviderOutcome.NotReached());

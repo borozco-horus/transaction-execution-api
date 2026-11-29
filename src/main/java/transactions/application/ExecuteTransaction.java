@@ -15,8 +15,9 @@ import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
-// Log lines carry only the id, the outcome, the provider transaction id and the exception type:
-// exception messages from the database can echo row values such as accountId (spec D10).
+// Log lines carry only the id, the outcome, the provider transaction id and the cause type of an
+// UNKNOWN outcome (an HTTP status or an exception class name): exception messages from the
+// database can echo row values such as accountId (spec D10).
 public class ExecuteTransaction {
 
   private static final Logger log = LoggerFactory.getLogger(ExecuteTransaction.class);
@@ -70,7 +71,10 @@ public class ExecuteTransaction {
                   approved.transactionId(), approved.balance(), toMicros(approved.executedAt()));
           case ProviderOutcome.Rejected rejected ->
               pending.rejected(rejected.code(), rejected.message());
-          case ProviderOutcome.Unknown unknown -> pending.unknown();
+          case ProviderOutcome.Unknown unknown -> {
+            log.warn("Provider outcome UNKNOWN: id={}, cause={}", pending.id(), unknown.cause());
+            yield pending.unknown();
+          }
           case ProviderOutcome.NotReached notReached -> pending.failed();
         };
     boolean updated;
@@ -111,11 +115,7 @@ public class ExecuteTransaction {
     try {
       return provider.execute(pending);
     } catch (RuntimeException e) {
-      log.error(
-          "Provider call failed, outcome classified UNKNOWN: id={}, errorType={}",
-          pending.id(),
-          e.getClass().getName());
-      return new ProviderOutcome.Unknown();
+      return new ProviderOutcome.Unknown(e.getClass().getName());
     }
   }
 

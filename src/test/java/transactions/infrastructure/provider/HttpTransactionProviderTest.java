@@ -29,13 +29,13 @@ class HttpTransactionProviderTest {
   @Test
   void connectExceptionWithAnotherCauseIsUnknown() {
     assertThat(classify(connectException(new SocketException("Network is unreachable"))))
-        .isEqualTo(new ProviderOutcome.Unknown());
+        .isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
   void connectExceptionWithoutACauseIsUnknown() {
     assertThat(classify(new ConnectException("Connection refused")))
-        .isEqualTo(new ProviderOutcome.Unknown());
+        .isInstanceOf(ProviderOutcome.Unknown.class);
   }
 
   @Test
