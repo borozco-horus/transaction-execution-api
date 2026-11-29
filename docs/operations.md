@@ -12,7 +12,7 @@ Requires Docker with Compose v2. `docker compose up -d --build --wait` starts th
 | `postgres` | `POSTGRES_PORT` (5432) | PostgreSQL 18.7. Flyway applies the migrations when the app starts. |
 | `provider` | `PROVIDER_PORT` (8089) | WireMock 3.13.2 serving `POST /provider/v1/execute`. The image is built by [`wiremock/Dockerfile`](../wiremock/Dockerfile), which copies in [`wiremock/mappings`](../wiremock/mappings), so `--build` picks up changed stubs. |
 
-Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /transactions?limit=1`, so it also checks the database. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
+Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /actuator/health`, which includes the database check. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
 
 Stop with `docker compose down`, or `docker compose down -v` to also delete the database volume.
 
@@ -57,7 +57,6 @@ On every pull request, CI runs the same `cp .env.example .env` and `docker compo
 
 The main limits are in the [README](../README.md#known-limits). These are the remaining ones:
 - The pool waits at most 2 s for a connection. With the database down, a request answers 503 within about 2 s. When the pool is exhausted, a request also fails after 2 s: with 503 before the PENDING insert, or with 202 PENDING if the final save gets no connection (spec D10). The pool size is Hikari's default and is not tuned.
-- The compose healthcheck uses `GET /transactions?limit=1`, because there is no health endpoint.
 - The image build skips tests, because they run in `verify.sh`. The CI smoke test checks three requests, not the full [demo](demo.md) sequence.
 - An undecodable query string is mapped to 400 through a Tomcat exception type. Changing the servlet container would turn it back into a 500.
 - The idempotency key scope is global, so a 409 deliberately reveals nothing about the other request.

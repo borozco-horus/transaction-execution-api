@@ -118,6 +118,23 @@ class DatabaseUnavailableApiIT {
         });
   }
 
+  @Test
+  void healthReturns503WithoutDetailsWhenTheDatabaseIsDown() throws Exception {
+    var response =
+        HttpClient.newHttpClient()
+            .send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health"))
+                    .timeout(Duration.ofSeconds(10))
+                    .GET()
+                    .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+    assertThat(response.statusCode()).isEqualTo(503);
+    var body = new JsonMapper().readTree(response.body());
+    assertThat(body.propertyNames()).containsExactly("status");
+    assertThat(body.get("status").stringValue()).isEqualTo("DOWN");
+  }
+
   private static int closedPort() {
     try (var socket = new ServerSocket(0)) {
       return socket.getLocalPort();
