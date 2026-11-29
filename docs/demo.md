@@ -1,10 +1,77 @@
-# Demo: start-up check with real outputs
+# Live demo with Swagger UI
 
-Start the stack as described in the [README quickstart](../README.md#quickstart). Commands use the default ports (app 8080, provider 8089).
+A script for showing the API in about ten minutes. Every result below was checked on 2026-11-29 against a fresh `docker compose up -d --build --wait` (no `.env`, default ports), with the same bodies sent by curl with Swagger UI's `Origin` header. Ids, provider ids and timestamps vary between runs.
 
-## Provider mock outcomes
+## Before the demo
 
-The provider mock chooses its outcome by `accountId`:
+- [ ] Start the stack 5 minutes early: `docker compose up -d --build --wait`.
+- [ ] Need an empty database (for example, a second run of the demo, because the keys below are already used)? Reset with `docker compose down -v`, then start again.
+- [ ] Warm it up with one request: in Swagger UI, `GET /transactions` with `limit` 1 → 200 `{"items":[],...}` on an empty database.
+- [ ] Have open: Swagger UI at http://localhost:8081 (use `localhost`: CORS allows only that origin) and a terminal in the repository for the proof commands.
+
+In Swagger UI, open an operation, click **Try it out**, paste the body, set `Idempotency-Key` when the step gives one, and click **Execute**.
+
+## Proof commands
+
+**P1, latest rows:**
+
+```sh
+docker compose exec postgres psql -U transactions -d transactions -c "SELECT id, status, provider_transaction_id, idempotency_key FROM transactions ORDER BY created_at DESC LIMIT 5;"
+```
+
+**P2, provider calls** (WireMock request journal; it restarts at 0 when the provider container restarts):
+
+```sh
+curl -s -X POST localhost:8089/__admin/requests/count -d '{"method": "POST", "url": "/provider/v1/execute"}'
+```
+
+## Steps
+
+**1. CREDIT executed:** `POST /transactions`.
+`{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN", "description": "Transferencia recibida"}`
+Expected: 201, `"status":"EXECUTED"`, a `providerTransactionId` such as `txn-t3vodki0cz6d`, `"balanceAfter":5500.00`.
+What this shows: validate, store `PENDING`, call the provider once, store the outcome with the provider's balance.
+
+**2. DEBIT executed:** `POST /transactions`.
+`{"accountId": "acc-123456", "type": "DEBIT", "amount": 250.00, "currency": "MXN", "description": "Pago de servicios"}`
+Expected: 201, `"status":"EXECUTED"`.
+What this shows: the same flow for a DEBIT under the 10,000.00 limit.
+
+**3. DEBIT over 10,000.00:** `POST /transactions`.
+`{"accountId": "acc-123456", "type": "DEBIT", "amount": 10000.01, "currency": "MXN"}`
+Expected: 422 `{"detail":"A DEBIT amount must not exceed 10000.00.",...,"code":"DEBIT_LIMIT_EXCEEDED"}`.
+Then P1 shows only the 2 rows of steps 1 and 2, and P2 shows `"count" : 2`.
+What this shows: the rules run before the provider: no row, no provider call.
+
+**4. Rejected by the provider:** `POST /transactions`.
+`{"accountId": "acc-rejected", "type": "DEBIT", "amount": 250.00, "currency": "MXN"}`
+Expected: 201, `"status":"REJECTED"`, `"rejectionCode":"INSUFFICIENT_FUNDS"`.
+What this shows: a provider rejection is a stored outcome, not an API error.
+
+**5. Provider too slow:** `POST /transactions`.
+`{"accountId": "acc-slow", "type": "CREDIT", "amount": 100.00, "currency": "MXN"}`
+Expected: 202 after about 5 s, `"status":"UNKNOWN"`. Copy the `id`, then `GET /transactions/{id}` with it → 200 with the same `UNKNOWN` transaction.
+What this shows: after the 5 s response timeout the outcome is uncertain, so it is `UNKNOWN`, never `FAILED`, and it is not retried.
+
+**6. Idempotent replay:** `POST /transactions` with `Idempotency-Key` `demo-order-1`.
+`{"accountId": "acc-123456", "type": "DEBIT", "amount": 75.00, "currency": "MXN"}`
+Expected: 201 `EXECUTED`. P2 shows `"count" : 5`. Execute the same request again: 201 with the same `id` and `providerTransactionId`, and P2 still shows `"count" : 5`.
+Then change `amount` to `80.00`, same key: 409 `{"detail":"The Idempotency-Key was already used with a different request.",...,"code":"IDEMPOTENCY_KEY_REUSED"}`, and P2 is unchanged.
+What this shows: a retried request with a key is answered from the database, without a second provider call.
+
+**7. Query with filters:** `GET /transactions` with `accountId` `acc-123456`, `status` `EXECUTED`, `type` `DEBIT`, `limit` 5.
+Expected: 200 with the 75.00 and 250.00 DEBITs, newest first, `"page":1,"limit":5,"hasNext":false`.
+What this shows: filters combine with AND, offset pagination without a total count.
+
+**8. Provider down, then a safe re-attempt.** In the terminal: `docker compose stop provider`. Then `POST /transactions` with `Idempotency-Key` `demo-retry-1`:
+`{"accountId": "acc-123456", "type": "CREDIT", "amount": 300.00, "currency": "MXN", "description": "Reintento seguro"}`
+Expected: 503 after about 2 s (connect timeout) `{"detail":"The provider was not reached; the transaction was not executed.",...,"code":"PROVIDER_NOT_REACHED","transactionId":"…"}`.
+Then `docker compose start provider`, wait until `docker compose ps provider` shows `healthy`, and execute the same request again: 201 `EXECUTED` with `id` equal to that `transactionId`. P1 shows that row `EXECUTED` with key `demo-retry-1`.
+What this shows: `FAILED` means nothing was sent, so a replay with the same key may re-attempt it under the same id.
+
+## Provider mock accounts
+
+The provider mock ([`wiremock/mappings`](../wiremock/mappings)) chooses its answer by `accountId`:
 
 | `accountId` | Provider answer | API result |
 |---|---|---|
@@ -13,101 +80,9 @@ The provider mock chooses its outcome by `accountId`:
 | `acc-error` | 500 with a non-JSON body | 202 `UNKNOWN` |
 | any other | 200 `APPROVED`, random `txn-…` id, `balance` 5500.00 | 201 `EXECUTED` |
 
-`ProviderMockMappingsIT` runs the app against these same mapping files ([`wiremock/mappings`](../wiremock/mappings)).
+## Without Swagger UI
 
-## Start-up check
-
-Recorded on 2026-11-28 against `docker compose up -d --build --wait` (commands below use the default port 8080; this run mapped the app to 18080 and the provider to 18089 because 8080 was in use on the machine). Ids and timestamps vary between runs.
-
-```console
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN", "description": "Transferencia recibida"}'
-{"id":"fa79c1f1-3644-4a42-8031-e5a2ac074c0d","accountId":"acc-123456","type":"CREDIT","amount":1500.00,"currency":"MXN","description":"Transferencia recibida","status":"EXECUTED","providerTransactionId":"txn-puweglz5ftpp","balanceAfter":5500.00,"createdAt":"2026-11-28T23:17:12.340572Z","executedAt":"2026-11-28T23:17:12Z","rejectionCode":null,"rejectionMessage":null}
-201
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-rejected", "type": "DEBIT", "amount": 250.00, "currency": "MXN"}'
-{"id":"46d33c18-dde4-4f5a-b7b8-0604a260c4ca","accountId":"acc-rejected","type":"DEBIT","amount":250.00,"currency":"MXN","description":null,"status":"REJECTED","providerTransactionId":null,"balanceAfter":null,"createdAt":"2026-11-28T23:17:12.431502Z","executedAt":null,"rejectionCode":"INSUFFICIENT_FUNDS","rejectionMessage":"The account does not have enough balance to complete the transaction"}
-201
-
-$ curl -s -w '\n%{http_code} in %{time_total}s\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-slow", "type": "CREDIT", "amount": 100.00, "currency": "MXN"}'
-{"id":"f53dd26c-ffbb-4d74-9de0-20a1e27eab42","accountId":"acc-slow","type":"CREDIT","amount":100.00,"currency":"MXN","description":null,"status":"UNKNOWN","providerTransactionId":null,"balanceAfter":null,"createdAt":"2026-11-28T23:17:12.441577Z","executedAt":null,"rejectionCode":null,"rejectionMessage":null}
-202 in 5.004615s
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-error", "type": "CREDIT", "amount": 100.00, "currency": "MXN"}'
-{"id":"257013e3-2225-4138-a9d3-88ee3c6d6df1","accountId":"acc-error","type":"CREDIT","amount":100.00,"currency":"MXN","description":null,"status":"UNKNOWN","providerTransactionId":null,"balanceAfter":null,"createdAt":"2026-11-28T23:17:17.451692Z","executedAt":null,"rejectionCode":null,"rejectionMessage":null}
-202
+```sh
+curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
+  -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"}'
 ```
-
-Idempotency: the first request executes, a repeat with the same key and the same content (`75` equals `75.00`) replays the stored transaction without calling the provider, and different content with that key is a 409.
-
-```console
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' -H 'Idempotency-Key: order-42' \
-    -d '{"accountId": "acc-123456", "type": "DEBIT", "amount": 75.00, "currency": "MXN"}'
-{"id":"db89d4dd-075f-4f84-a38b-5c79e8222704","accountId":"acc-123456","type":"DEBIT","amount":75.00,"currency":"MXN","description":null,"status":"EXECUTED","providerTransactionId":"txn-rbbwkba1fwcx","balanceAfter":5500.00,"createdAt":"2026-11-28T23:17:17.462138Z","executedAt":"2026-11-28T23:17:17Z","rejectionCode":null,"rejectionMessage":null}
-201
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' -H 'Idempotency-Key: order-42' \
-    -d '{"accountId": "acc-123456", "type": "DEBIT", "amount": 75, "currency": "MXN"}'
-{"id":"db89d4dd-075f-4f84-a38b-5c79e8222704","accountId":"acc-123456","type":"DEBIT","amount":75.00,"currency":"MXN","description":null,"status":"EXECUTED","providerTransactionId":"txn-rbbwkba1fwcx","balanceAfter":5500.00,"createdAt":"2026-11-28T23:17:17.462138Z","executedAt":"2026-11-28T23:17:17Z","rejectionCode":null,"rejectionMessage":null}
-201
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' -H 'Idempotency-Key: order-42' \
-    -d '{"accountId": "acc-123456", "type": "DEBIT", "amount": 80.00, "currency": "MXN"}'
-{"detail":"The Idempotency-Key was already used with a different request.","status":409,"title":"Idempotency key reused","code":"IDEMPOTENCY_KEY_REUSED"}
-409
-```
-
-Validation (no provider call):
-
-```console
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-123456", "type": "DEBIT", "amount": 10000.01, "currency": "MXN"}'
-{"detail":"A DEBIT amount must not exceed 10000.00.","status":422,"title":"Invalid transaction","code":"DEBIT_LIMIT_EXCEEDED"}
-422
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 0.50, "currency": "MXN"}'
-{"detail":"amount must be greater than 1.00.","status":422,"title":"Invalid transaction","code":"AMOUNT_TOO_LOW"}
-422
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' \
-    -d '{"accountId": "acc-123456", "type": "credit", "amount": 1500.00, "currency": "MXN"}'
-{"detail":"type must be CREDIT or DEBIT.","status":400,"title":"Invalid request","code":"INVALID_FIELD_VALUE","field":"type"}
-400
-
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: text/plain' -d 'hello'
-{"detail":"The request body must be application/json.","status":415,"title":"Unsupported media type","code":"UNSUPPORTED_MEDIA_TYPE"}
-415
-```
-
-Provider not reached, then a replay with the same key (recorded on 2026-11-29 with the provider container stopped, then started again). The stopped container does not answer, so the first request ends in a connect timeout after 2 s, is stored as `FAILED` and answers 503. The replay re-attempts the same transaction (spec D20):
-
-```console
-$ curl -s -w '\n%{http_code}\n' -X POST localhost:8080/transactions -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-failed-1' \
-    -d '{"accountId": "acc-123456", "type": "CREDIT", "amount": 1500.00, "currency": "MXN"}'
-{"detail":"The provider was not reached; the transaction was not executed.","status":503,"title":"Provider not reached","code":"PROVIDER_NOT_REACHED","transactionId":"ee035a61-7df2-41ed-9074-fc83f39afda4"}
-503
-
-$ docker compose start provider    # then the same request again
-{"id":"ee035a61-7df2-41ed-9074-fc83f39afda4","accountId":"acc-123456","type":"CREDIT","amount":1500.00,"currency":"MXN","description":null,"status":"EXECUTED","providerTransactionId":"txn-xtqbytdtpzfs","balanceAfter":5500.00,"createdAt":"2026-11-29T16:51:59.472511Z","executedAt":"2026-11-29T16:52:02Z","rejectionCode":null,"rejectionMessage":null}
-201
-```
-
-The 400 outputs for `type` (above) and `status` (below) were recorded again on 2026-11-29, when the `detail` sentences changed (spec D21).
-
-Query with filters:
-
-```console
-$ curl -s -w '\n%{http_code}\n' 'localhost:8080/transactions?accountId=acc-123456&type=DEBIT&status=EXECUTED&limit=5'
-{"items":[{"id":"db89d4dd-075f-4f84-a38b-5c79e8222704","accountId":"acc-123456","type":"DEBIT","amount":75.00,"currency":"MXN","description":null,"status":"EXECUTED","providerTransactionId":"txn-rbbwkba1fwcx","balanceAfter":5500.00,"createdAt":"2026-11-28T23:17:17.462138Z","executedAt":"2026-11-28T23:17:17Z","rejectionCode":null,"rejectionMessage":null}],"page":1,"limit":5,"hasNext":false}
-200
-
-$ curl -s -w '\n%{http_code}\n' 'localhost:8080/transactions?status=executed'
-{"detail":"status must be given once and be one of PENDING, EXECUTED, REJECTED, UNKNOWN, FAILED.","status":400,"title":"Invalid request","code":"INVALID_QUERY_PARAMETER","field":"status"}
-400
-```
-
-The mock's request journal (`POST localhost:8089/__admin/requests/count` with `{"method": "POST", "url": "/provider/v1/execute"}`) then reported `"count" : 5`: one call for each of the four outcomes and one for the first keyed request. The replay, the 409 and the validation errors made no provider call. With `docker compose stop postgres`, `POST` and `GET` both answered `503` with `"code":"SERVICE_UNAVAILABLE"`. Both took 2.0 s, the pool's connection timeout (`spring.datasource.hikari.connection-timeout=2000`). This was re-measured after the timeout was lowered from Hikari's 30 s default.
