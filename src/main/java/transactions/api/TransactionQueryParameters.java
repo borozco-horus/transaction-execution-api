@@ -19,6 +19,8 @@ class TransactionQueryParameters {
   private static final int DEFAULT_PAGE = 1;
   private static final int DEFAULT_LIMIT = 20;
   private static final int MAX_LIMIT = 100;
+  // Spec D16: the deepest row an offset query can reach.
+  private static final long MAX_REACHABLE_ROW = 10_000;
 
   private final TransactionFilter filter;
   private final int page;
@@ -37,6 +39,9 @@ class TransactionQueryParameters {
             enumValue(single(parameters, "type"), TransactionType.class, "type"));
     this.page = number(single(parameters, "page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
     this.limit = number(single(parameters, "limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
+    if ((long) page * limit > MAX_REACHABLE_ROW) {
+      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "page");
+    }
   }
 
   // Spec D7: a parameter given more than once is invalid, even with equal values.

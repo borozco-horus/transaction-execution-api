@@ -35,7 +35,7 @@ import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
 
-// Spec D7 and AC 30 to 33, 38 and 45 to 49 over HTTP.
+// Spec D7, D16 and AC 30 to 33, 45 to 49 and 61 over HTTP.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class QueryTransactionsApiIT {
@@ -228,17 +228,15 @@ class QueryTransactionsApiIT {
   }
 
   @Test
-  void theLargestPageNumberWithTheLargestLimitReturnsAnEmptyPage() throws Exception {
-    insertMixedRows();
+  void rejectsAPageBeyondTheTenThousandthRow() throws Exception {
+    var response = get("/transactions?page=101&limit=100");
 
-    var response = get("/transactions?page=2147483647&limit=100");
-
-    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("application/problem+json");
     JsonNode body = json.readTree(response.body());
-    assertThat(body.get("items")).isEmpty();
-    assertThat(body.get("hasNext").booleanValue()).isFalse();
-    assertThat(body.get("page").intValue()).isEqualTo(2147483647);
-    assertThat(body.get("limit").intValue()).isEqualTo(100);
+    assertThat(body.get("code").stringValue()).isEqualTo("INVALID_QUERY_PARAMETER");
+    assertThat(body.get("field").stringValue()).isEqualTo("page");
   }
 
   @Test

@@ -171,7 +171,11 @@ paths:
         - name: page
           in: query
           required: false
-          description: ASCII digits only; empty is invalid, leading zeros are allowed.
+          description: |
+            ASCII digits only; empty is invalid, leading zeros are allowed. `page` × `limit` must
+            not exceed 10,000 (spec D16), otherwise 400 INVALID_QUERY_PARAMETER with `field`
+            `page`; `limit` counts as 20 when absent. Reading further needs keyset pagination,
+            which is future work.
           schema:
             type: integer
             minimum: 1
@@ -213,9 +217,9 @@ paths:
                 hasNext: false
         '400':
           description: |
-            INVALID_QUERY_PARAMETER (invalid value or repeated parameter) and
-            UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name. MALFORMED_REQUEST is
-            an undecodable query string and has no `field` (spec D7).
+            INVALID_QUERY_PARAMETER (invalid value, repeated parameter or `page` × `limit` above
+            10,000) and UNKNOWN_QUERY_PARAMETER carry `field` with the parameter name.
+            MALFORMED_REQUEST is an undecodable query string and has no `field` (spec D7).
           content:
             application/problem+json:
               schema:
