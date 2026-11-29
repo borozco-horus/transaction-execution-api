@@ -27,7 +27,7 @@ public record ExecuteTransactionRequest(
       throw missing("type");
     }
     if (!TYPE_NAMES.contains(type)) {
-      throw new InvalidRequestException("INVALID_FIELD_VALUE", "type");
+      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, "type");
     }
     if (amount == null) {
       throw missing("amount");
@@ -46,7 +46,7 @@ public record ExecuteTransactionRequest(
 
   private static void requireMaxLength(String value, int maxLength, String field) {
     if (value.codePointCount(0, value.length()) > maxLength) {
-      throw new InvalidRequestException("FIELD_TOO_LONG", field);
+      throw new InvalidRequestException(InvalidRequestException.FIELD_TOO_LONG, field);
     }
   }
 
@@ -63,11 +63,11 @@ public record ExecuteTransactionRequest(
   // Spec D3 and AC 39: PostgreSQL text cannot store U+0000.
   private static void requireNoNul(String value, String field) {
     if (value.indexOf('\u0000') >= 0) {
-      throw new InvalidRequestException("INVALID_FIELD_VALUE", field);
+      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, field);
     }
   }
 
   private static InvalidRequestException missing(String field) {
-    return new InvalidRequestException("MISSING_FIELD", field);
+    return new InvalidRequestException(InvalidRequestException.MISSING_FIELD, field);
   }
 }

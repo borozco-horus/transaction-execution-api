@@ -2,7 +2,6 @@ package transactions.infrastructure.provider;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
-import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
@@ -26,13 +25,12 @@ import tools.jackson.databind.node.ObjectNode;
 import transactions.application.ProviderOutcome;
 import transactions.application.TransactionProvider;
 import transactions.domain.Transaction;
+import transactions.domain.TransactionOrder;
 
 public class HttpTransactionProvider implements TransactionProvider {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
   private static final int MAX_TRANSACTION_ID_LENGTH = 128;
-  private static final int MONEY_SCALE = 2;
-  private static final BigDecimal NUMERIC_19_2_MAXIMUM = new BigDecimal("99999999999999999.99");
   private static final int MAX_CODE_CODE_POINTS = 64;
   private static final int MAX_MESSAGE_CODE_POINTS = 512;
 
@@ -189,8 +187,8 @@ public class HttpTransactionProvider implements TransactionProvider {
       return new ProviderOutcome.Unknown();
     }
     var amount = balance.decimalValue();
-    if (amount.stripTrailingZeros().scale() > MONEY_SCALE
-        || amount.abs().compareTo(NUMERIC_19_2_MAXIMUM) > 0) {
+    if (amount.stripTrailingZeros().scale() > TransactionOrder.MONEY_SCALE
+        || amount.abs().compareTo(TransactionOrder.NUMERIC_19_2_MAXIMUM) > 0) {
       return new ProviderOutcome.Unknown();
     }
     Instant instant;
@@ -201,7 +199,7 @@ public class HttpTransactionProvider implements TransactionProvider {
     }
     return new ProviderOutcome.Approved(
         transactionId.stringValue(),
-        amount.setScale(MONEY_SCALE, RoundingMode.UNNECESSARY),
+        amount.setScale(TransactionOrder.MONEY_SCALE, RoundingMode.UNNECESSARY),
         instant);
   }
 

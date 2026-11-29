@@ -33,9 +33,9 @@ class ApiExceptionHandler {
   // checks; every other violation is its own code.
   private static final Map<TransactionViolation, String> ACCOUNT_ID_CODES =
       Map.of(
-          TransactionViolation.BLANK_ACCOUNT_ID, "MISSING_FIELD",
-          TransactionViolation.ACCOUNT_ID_TOO_LONG, "FIELD_TOO_LONG",
-          TransactionViolation.INVALID_ACCOUNT_ID, "INVALID_FIELD_VALUE");
+          TransactionViolation.BLANK_ACCOUNT_ID, InvalidRequestException.MISSING_FIELD,
+          TransactionViolation.ACCOUNT_ID_TOO_LONG, InvalidRequestException.FIELD_TOO_LONG,
+          TransactionViolation.INVALID_ACCOUNT_ID, InvalidRequestException.INVALID_FIELD_VALUE);
 
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
@@ -72,8 +72,8 @@ class ApiExceptionHandler {
       case UnrecognizedPropertyException unknown ->
           badRequest("UNKNOWN_FIELD", unknown.getPropertyName());
       case DatabindException databind when fieldOf(databind) != null ->
-          badRequest("INVALID_FIELD_VALUE", fieldOf(databind));
-      case null, default -> badRequest("MALFORMED_REQUEST", null);
+          badRequest(InvalidRequestException.INVALID_FIELD_VALUE, fieldOf(databind));
+      case null, default -> badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
     };
   }
 
@@ -106,7 +106,7 @@ class ApiExceptionHandler {
   // dropped.
   @ExceptionHandler(InvalidParameterException.class)
   ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
-    return badRequest("MALFORMED_REQUEST", null);
+    return badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
   }
 
   // Spec D10 and AC 44: only the exception type is logged. Messages from the database or the

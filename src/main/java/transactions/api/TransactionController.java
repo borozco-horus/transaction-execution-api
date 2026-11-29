@@ -65,7 +65,7 @@ class TransactionController {
       @RequestBody(required = false) ExecuteTransactionRequest request,
       @RequestHeader HttpHeaders headers) {
     if (request == null) {
-      throw new InvalidRequestException("MALFORMED_REQUEST", null);
+      throw new InvalidRequestException(InvalidRequestException.MALFORMED_REQUEST, null);
     }
     var accountId = request.requireFields();
     var idempotencyKey = idempotencyKey(headers);
