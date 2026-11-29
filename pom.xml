@@ -12,6 +12,8 @@
 	<artifactId>transaction-execution-api</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>transaction-execution-api</name>
+	<!-- The empty elements below are deliberate: they stop this project inheriting the license,
+	     developers, SCM and URL of spring-boot-starter-parent. -->
 	<description/>
 	<url/>
 	<licenses>
