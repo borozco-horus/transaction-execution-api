@@ -147,6 +147,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
   | `UNKNOWN_QUERY_PARAMETER` | any | The query parameter is not allowed. Allowed parameters: accountId, status, type, page, limit. |
 
   The details of `INVALID_AMOUNT_SCALE` and `AMOUNT_OUT_OF_RANGE` (400) and of the 422 codes were already specific and do not change.
+- D22 CORS (2026-11-29): off by default. `transactions.cors.allowed-origins` (set from `CORS_ALLOWED_ORIGINS`, empty by default) lists exact origins; while it is empty no CORS response header is sent. When it is set, `/transactions` and `/transactions/{id}` accept `GET` and `POST` from those origins, allow the request headers `Content-Type` and `Idempotency-Key`, expose `Location` and `X-Request-Id`, and do not allow credentials. Compose sets it to the Swagger UI origin only (`http://localhost:8081` by default), so "Try it out" can call the API from the browser.
 
 ## 5. Acceptance criteria
 1. A valid CREDIT of 1500.00 MXN with a provider 200 valid APPROVED returns 201 and status EXECUTED. `providerTransactionId`, `balanceAfter` and `executedAt` come from the provider, the rejection fields are null, and the row is persisted.
@@ -222,6 +223,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 71. A provider call classified UNKNOWN writes exactly one WARN line with the transaction id and the cause type (`http-502` for a 502 without a valid body; the exception class name for an I/O failure and for an unexpected exception of the adapter). The line contains no `accountId`, amount or description.
 72. The log event of an unexpected error lists the root cause's stack frames as `at class.method:line`, at most 50, and contains no exception message of the chain: an error whose messages carry an `accountId`, an amount and a description leaves none of them in the log.
 73. Every 400 response carries the `detail` of the D21 table for its `code` and `field`, and no `detail` contains the value that was sent.
+74. With `transactions.cors.allowed-origins` set to one origin, a preflight for `POST /transactions` from it with `Content-Type` and `Idempotency-Key` is allowed for that origin without credentials, and an actual request from it exposes `Location` and `X-Request-Id`. Without the property, neither carries `Access-Control-Allow-Origin`.
 
 ## 6. Edge cases
 - `amount` sent as a string (AC 42), as `1e3`, or as `1500.0` (AC 43).
@@ -252,3 +254,4 @@ None.
 2026-11-28: D7 query parameter rules (item shape, digit-only `page` and `limit`, exact filters, `accountId` limits, repeated and unknown parameters, error codes, undecodable query strings) and acceptance criteria 45 to 49 were added during `feat/transaction-query`, approved 2026-11-28.
 2026-11-29: D11 (reconciliation index), D12 to D18, the changes to R15, the non-goals and A3, and acceptance criteria 50 to 65 (AC 38 replaced by 61) were added during `feat/review-hardening` in answer to a senior review. The owner requested each item on 2026-11-29; the details the request did not state (error codes, id and header formats, what counts as a breaker failure, default values, the field reported by D16) are listed in the pull request for the owner's review.
 2026-11-29: D19 (bounded retry of calls proven not sent), D20 (a replay re-attempts a `FAILED` transaction), D21 (fixed 400 details), the changes to R15, the non-goals, D6 (connect timeout is `FAILED`), D8, D9, D10 and D18 (UNKNOWN WARN line, stack frames without messages), D14, AC 18 and 24, and acceptance criteria 66 to 73 were added during `feat/final-review-fixes` at the owner's request after the final review. The details the request did not state (the time bound of D19 and its fixed numbers, the cause types of D10, the frame limit of D18, what a request that loses the D20 update answers, the D21 sentences) are listed in the pull request for the owner's review.
+2026-11-29: D22 (CORS, off by default) and acceptance criterion 74 were added during `chore/defaults-and-demo` at the owner's request, for the Swagger UI service in compose.

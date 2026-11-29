@@ -4,15 +4,16 @@ How the Docker Compose stack and the local run are set up, what they were tested
 
 ## Compose services
 
-Requires Docker with Compose v2. `docker compose up -d --build --wait` starts three services, with every port bound to `127.0.0.1`. It needs no `.env`: every variable in [`compose.yaml`](../compose.yaml) has a default equal to its value in [`.env.example`](../.env.example). A `.env` is only for overrides, for example `APP_PORT=18080`:
+Requires Docker with Compose v2. `docker compose up -d --build --wait` starts four services, with every port bound to `127.0.0.1`. It needs no `.env`: every variable in [`compose.yaml`](../compose.yaml) has a default equal to its value in [`.env.example`](../.env.example). A `.env` is only for overrides, for example `APP_PORT=18080`:
 
 | Service | Host port | What it is |
 |---|---|---|
 | `app` | `APP_PORT` (8080) | This API, built by the multi-stage [`Dockerfile`](../Dockerfile). It runs as a non-root user, and its base images are pinned by digest. Configuration comes from the environment only. |
 | `postgres` | `POSTGRES_PORT` (5432) | PostgreSQL 18.7. Flyway applies the migrations when the app starts. |
 | `provider` | `PROVIDER_PORT` (8089) | WireMock 3.13.2 serving `POST /provider/v1/execute`. The image is built by [`wiremock/Dockerfile`](../wiremock/Dockerfile), which copies in [`wiremock/mappings`](../wiremock/mappings), so `--build` picks up changed stubs. |
+| `swagger-ui` | `SWAGGER_PORT` (8081) | Swagger UI 5.36.0 for [`openapi.yaml`](openapi.yaml), at http://localhost:8081. Compose copies the spec into the image, so `--build` picks up a changed spec. Its server URL is `http://localhost:{port}` with `port` 8080; change the port in the UI when `APP_PORT` is overridden. Compose sets the app's `CORS_ALLOWED_ORIGINS` to `http://localhost:${SWAGGER_PORT}`, so open it as `localhost`, not `127.0.0.1` (another origin). |
 
-Each service has a healthcheck, and `--wait` returns only when all three are healthy. The app's healthcheck calls `GET /actuator/health`, which includes the database check. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
+Each service has a healthcheck, and `--wait` returns only when all four are healthy. The app's healthcheck calls `GET /actuator/health`, which includes the database check. The provider is healthy only once at least one stub is loaded, so a mock without stubs stops `up` instead of turning every transaction into `UNKNOWN`.
 
 Stop with `docker compose down`, or `docker compose down -v` to also delete the database volume.
 
@@ -31,6 +32,7 @@ set -a && . ./.env && set +a
 |---|---|
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JDBC connection |
 | `PROVIDER_BASE_URL` | Provider base URL. It is required, and the app does not start without a valid absolute http(s) URL. |
+| `CORS_ALLOWED_ORIGINS` | Optional. Comma-separated exact origins allowed to call the API from a browser (spec D22). Empty by default: no CORS. Compose sets it to the Swagger UI origin. |
 | `TRANSACTIONS_PROVIDER_CONNECT_TIMEOUT`, `TRANSACTIONS_PROVIDER_RESPONSE_TIMEOUT` | Optional. Defaults are `2s` and `5s` (spec A6). |
 | `DB_STATEMENT_TIMEOUT`, `DB_SOCKET_TIMEOUT_SECONDS` | Optional database timeouts (spec D15). Defaults `2s` and `10`. The statement timeout is a duration in whole seconds that cancels a repository statement (500 on `GET`), and does not apply to Flyway. The socket timeout is in whole seconds, bounds a read on a connection that stopped answering, and applies to every connection, Flyway's included: a migration statement that runs longer than it fails start-up, so raise it for that deploy. |
 | `TRANSACTIONS_PROVIDER_MAX_CONCURRENT_CALLS` | Optional. Provider calls in flight; one more is rejected at once as `PROVIDER_NOT_REACHED`. Default `50`, at least 1 (spec D14). |
@@ -39,7 +41,7 @@ set -a && . ./.env && set +a
 ## Troubleshooting
 
 - **Overrides.** Compose reads `.env` from the project directory when it exists, and a variable set in the shell wins over it. A key that is present but empty in `.env` (`APP_PORT=`) also falls back to the default, because the defaults use `${VAR:-value}`.
-- **Port conflicts.** If a host port is taken, `up` fails with `Bind for 127.0.0.1:8080 failed: port is already allocated`. Set free ports in `.env`, for example `APP_PORT=18080` and `PROVIDER_PORT=18089`, run `docker compose up -d --wait` again and use those ports in the curl commands. For the local run, also change the port in `DB_URL` when you change `POSTGRES_PORT`, and in `PROVIDER_BASE_URL` when you change `PROVIDER_PORT`.
+- **Port conflicts.** If a host port is taken, `up` fails with `Bind for 127.0.0.1:8080 failed: port is already allocated`. Set free ports in `.env`, for example `APP_PORT=18080` and `PROVIDER_PORT=18089`, run `docker compose up -d --wait` again and use those ports in the curl commands. In Swagger UI, set the `port` server variable to the new `APP_PORT`; with another `SWAGGER_PORT`, compose allows the matching origin. For the local run, also change the port in `DB_URL` when you change `POSTGRES_PORT`, and in `PROVIDER_BASE_URL` when you change `PROVIDER_PORT`.
 
 ## Tested environments and resource limits
 
@@ -61,3 +63,4 @@ The main limits are in the [README](../README.md#known-limits). These are the re
 - The image build skips tests, because they run in `verify.sh`. The CI smoke test checks three requests, not the full [demo](demo.md) sequence.
 - An undecodable query string is mapped to 400 through a Tomcat exception type. Changing the servlet container would turn it back into a 500.
 - The idempotency key scope is global, so a 409 deliberately reveals nothing about the other request.
+- With CORS on, a request from an origin that is not listed (for example Swagger UI opened as `127.0.0.1:8081`) gets Spring's 403 with the plain-text body `Invalid CORS request`, not a problem with a `code`. It is not in `openapi.yaml`; the browser hides it from the page anyway.
