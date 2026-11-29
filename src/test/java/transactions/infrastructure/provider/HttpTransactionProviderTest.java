@@ -39,9 +39,11 @@ class HttpTransactionProviderTest {
   }
 
   @Test
-  void connectTimeoutIsUnknown() {
-    assertThat(classify(new HttpConnectTimeoutException("HTTP connect timed out")))
-        .isEqualTo(new ProviderOutcome.Unknown());
+  void connectTimeoutCausedByAConnectExceptionIsNotReached() {
+    var timeout = new HttpConnectTimeoutException("HTTP connect timed out");
+    timeout.initCause(new ConnectException("HTTP connect timed out"));
+
+    assertThat(classify(timeout)).isEqualTo(new ProviderOutcome.NotReached());
   }
 
   private static ProviderOutcome classify(IOException cause) {

@@ -5,6 +5,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.math.RoundingMode;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
 import java.time.Instant;
@@ -134,8 +135,13 @@ public class HttpTransactionProvider implements TransactionProvider {
   }
 
   // Spec D6: FAILED only for the causes proven not sent with this client: connection refused
-  // (ClosedChannelException) and an unresolvable host. Anything else is UNKNOWN.
+  // (ClosedChannelException), an unresolvable host and a connect timeout. Anything else is UNKNOWN.
+  // HttpConnectTimeoutException extends HttpTimeoutException, which is also the type of a timeout
+  // after the connection exists, so it is matched by its own type.
   static ProviderOutcome notSentOrUnknown(ResourceAccessException e) {
+    if (e.getCause() instanceof HttpConnectTimeoutException) {
+      return new ProviderOutcome.NotReached();
+    }
     if (e.getCause() instanceof ConnectException connect
         && (connect.getCause() instanceof ClosedChannelException
             || connect.getCause() instanceof UnresolvedAddressException)) {

@@ -19,7 +19,11 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -620,6 +624,45 @@ class HttpTransactionProviderIT {
     var outcome = shortTimeoutProvider(URI.create("http://provider.invalid")).execute(pending());
 
     assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+  }
+
+  // A listening socket that never accepts, with a backlog of 1, stops answering SYNs once its
+  // accept queue is full (Linux): the next connection attempt never completes.
+  @Test
+  @Timeout(10)
+  void connectTimeoutIsNotReached() throws IOException {
+    var address = InetAddress.getLoopbackAddress();
+    var fillers = new ArrayList<Socket>();
+    try (var server = new ServerSocket(0, 1, address)) {
+      var unreachable = new InetSocketAddress(address, server.getLocalPort());
+      boolean full = false;
+      while (!full && fillers.size() < 10) {
+        var filler = new Socket();
+        fillers.add(filler);
+        try {
+          filler.connect(unreachable, 500);
+        } catch (SocketTimeoutException e) {
+          full = true;
+        }
+      }
+      assertThat(full).as("accept queue is full").isTrue();
+      var provider =
+          new HttpTransactionProvider(
+              new ProviderProperties(
+                  URI.create("http://" + address.getHostAddress() + ":" + server.getLocalPort()),
+                  Duration.ofMillis(300),
+                  Duration.ofSeconds(5),
+                  50,
+                  new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3)));
+
+      var outcome = provider.execute(pending());
+
+      assertThat(outcome).isEqualTo(new ProviderOutcome.NotReached());
+    } finally {
+      for (var filler : fillers) {
+        filler.close();
+      }
+    }
   }
 
   private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
