@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,7 +20,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import transactions.application.command.IdempotencyKeyReusedException;
-import transactions.domain.TransactionViolation;
 import transactions.domain.TransactionViolationException;
 
 @RestControllerAdvice
@@ -29,24 +27,11 @@ public class ApiExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
   private static final int MAX_LOGGED_FRAMES = 50;
-  // Spec D13: the accountId violations are request errors that keep the codes of the JSON-shape
-  // checks; every other violation is its own code.
-  private static final Map<TransactionViolation, RequestError> ACCOUNT_ID_CODES =
-      Map.of(
-          TransactionViolation.BLANK_ACCOUNT_ID, RequestError.MISSING_FIELD,
-          TransactionViolation.ACCOUNT_ID_TOO_LONG, RequestError.FIELD_TOO_LONG,
-          TransactionViolation.INVALID_ACCOUNT_ID, RequestError.INVALID_FIELD_VALUE);
 
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
-    if (ACCOUNT_ID_CODES.containsKey(e.violation())) {
-      return badRequest(ACCOUNT_ID_CODES.get(e.violation()), "accountId");
-    }
-    var status = statusFor(e.violation());
-    return ResponseEntity.status(status)
-        .body(
-            ProblemDetails.of(
-                status, "Invalid transaction", codeFor(e.violation()), detailFor(e.violation())));
+    var problem = ViolationProblems.of(e.violation());
+    return ResponseEntity.status(problem.getStatus()).body(problem);
   }
 
   @ExceptionHandler(IdempotencyKeyReusedException.class)
@@ -191,33 +176,5 @@ public class ApiExceptionHandler {
 
   private static ResponseEntity<ProblemDetail> badRequest(RequestError error, String field) {
     return ResponseEntity.badRequest().body(BadRequestProblems.of(error, field));
-  }
-
-  public static String codeFor(TransactionViolation violation) {
-    var requestError = ACCOUNT_ID_CODES.get(violation);
-    return requestError == null ? violation.name() : requestError.name();
-  }
-
-  // Spec D3: 422 only for business rules R5 to R7; scale and range are request errors.
-  private static HttpStatus statusFor(TransactionViolation violation) {
-    return switch (violation) {
-      case AMOUNT_TOO_LOW, DEBIT_LIMIT_EXCEEDED, UNSUPPORTED_CURRENCY ->
-          HttpStatus.UNPROCESSABLE_CONTENT;
-      case INVALID_AMOUNT_SCALE, AMOUNT_OUT_OF_RANGE -> HttpStatus.BAD_REQUEST;
-      case BLANK_ACCOUNT_ID, ACCOUNT_ID_TOO_LONG, INVALID_ACCOUNT_ID ->
-          throw new IllegalArgumentException(violation.name());
-    };
-  }
-
-  private static String detailFor(TransactionViolation violation) {
-    return switch (violation) {
-      case AMOUNT_TOO_LOW -> "amount must be greater than 1.00.";
-      case DEBIT_LIMIT_EXCEEDED -> "A DEBIT amount must not exceed 10000.00.";
-      case UNSUPPORTED_CURRENCY -> "Only MXN is accepted.";
-      case INVALID_AMOUNT_SCALE -> "amount must have at most 2 decimal places.";
-      case AMOUNT_OUT_OF_RANGE -> "amount is outside the supported range.";
-      case BLANK_ACCOUNT_ID, ACCOUNT_ID_TOO_LONG, INVALID_ACCOUNT_ID ->
-          throw new IllegalArgumentException(violation.name());
-    };
   }
 }

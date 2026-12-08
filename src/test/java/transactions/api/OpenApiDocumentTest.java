@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
-import transactions.api.error.ApiExceptionHandler;
+import transactions.api.error.ViolationProblems;
 import transactions.api.request.ExecuteTransactionRequest;
 import transactions.api.response.TransactionPageResponse;
 import transactions.api.response.TransactionResponse;
@@ -122,7 +122,7 @@ class OpenApiDocumentTest {
 
     var violations =
         Arrays.stream(TransactionViolation.values())
-            .map(ApiExceptionHandler::codeFor)
+            .map(ViolationProblems::codeFor)
             .collect(Collectors.toSet());
     assertThat(documented).containsAll(violations);
   }
