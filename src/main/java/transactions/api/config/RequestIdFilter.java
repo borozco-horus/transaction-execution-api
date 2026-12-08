@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.config;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

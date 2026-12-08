@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -83,7 +83,7 @@ class ApiExceptionHandlerTest {
     var message = logs.list.getFirst().getFormattedMessage();
     assertThat(message)
         .containsPattern(
-            "\\nat transactions\\.api\\.ApiExceptionHandlerTest\\."
+            "\\nat transactions\\.api\\.error\\.ApiExceptionHandlerTest\\."
                 + "unexpectedErrorLogsTheRootCauseFramesAndNoMessageOfTheChain:\\d+")
         .doesNotContain("4321.09", "distinct-account-77", "distinct description", "middle")
         .doesNotContain("ApiExceptionHandlerTest.wrap");

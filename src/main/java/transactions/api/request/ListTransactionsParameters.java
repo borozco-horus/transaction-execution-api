@@ -1,9 +1,10 @@
-package transactions.api;
+package transactions.api.request;
 
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Set;
 import org.springframework.util.MultiValueMap;
+import transactions.api.error.InvalidRequestException;
 import transactions.application.query.ListTransactionsQuery;
 import transactions.application.query.TransactionFilter;
 import transactions.domain.AccountId;
@@ -11,7 +12,7 @@ import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 import transactions.domain.TransactionViolationException;
 
-final class ListTransactionsParameters {
+public final class ListTransactionsParameters {
 
   private static final String INVALID_QUERY_PARAMETER = "INVALID_QUERY_PARAMETER";
   // Spec D7: names are case-sensitive.
@@ -25,7 +26,7 @@ final class ListTransactionsParameters {
 
   private ListTransactionsParameters() {}
 
-  static ListTransactionsQuery parse(MultiValueMap<String, String> parameters) {
+  public static ListTransactionsQuery parse(MultiValueMap<String, String> parameters) {
     for (var name : parameters.keySet()) {
       if (!KNOWN_NAMES.contains(name)) {
         throw new InvalidRequestException("UNKNOWN_QUERY_PARAMETER", name);

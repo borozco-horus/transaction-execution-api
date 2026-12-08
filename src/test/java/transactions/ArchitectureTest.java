@@ -17,6 +17,7 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import java.sql.SQLException;
+import transactions.api.error.ApiExceptionHandler;
 
 // A rule may match no classes only while the imported production code gives it nothing to check.
 // The exception ends by itself with the first class, method or field the rule applies to, and
@@ -30,8 +31,7 @@ class ArchitectureTest {
   private static final String API = "transactions.api..";
   private static final String PERSISTENCE = "transactions.infrastructure.persistence..";
   private static final String MAIN_CLASS = TransactionExecutionApiApplication.class.getName();
-  // Package-private in another package, so the class literal is not accessible.
-  private static final String EXCEPTION_HANDLER = "transactions.api.ApiExceptionHandler";
+  private static final String EXCEPTION_HANDLER = ApiExceptionHandler.class.getName();
   private static final String SPRING_TRANSACTIONAL =
       "org.springframework.transaction.annotation.Transactional";
   private static final String JAKARTA_TRANSACTIONAL = "jakarta.transaction.Transactional";

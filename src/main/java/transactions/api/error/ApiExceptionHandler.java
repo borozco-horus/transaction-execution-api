@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.error;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -25,7 +25,7 @@ import transactions.domain.TransactionViolation;
 import transactions.domain.TransactionViolationException;
 
 @RestControllerAdvice
-class ApiExceptionHandler {
+public class ApiExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
   private static final int MAX_FIELD_LENGTH = 64;
@@ -260,7 +260,7 @@ class ApiExceptionHandler {
         : field.substring(0, field.offsetByCodePoints(0, MAX_FIELD_LENGTH));
   }
 
-  static String codeFor(TransactionViolation violation) {
+  public static String codeFor(TransactionViolation violation) {
     return ACCOUNT_ID_CODES.getOrDefault(violation, violation.name());
   }
 

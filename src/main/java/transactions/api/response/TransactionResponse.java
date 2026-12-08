@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.response;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -22,7 +22,7 @@ public record TransactionResponse(
     String rejectionCode,
     String rejectionMessage) {
 
-  static TransactionResponse from(Transaction transaction) {
+  public static TransactionResponse from(Transaction transaction) {
     return new TransactionResponse(
         transaction.id(),
         transaction.accountId(),

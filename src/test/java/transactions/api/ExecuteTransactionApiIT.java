@@ -42,6 +42,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import transactions.TestcontainersConfiguration;
+import transactions.api.request.ExecuteTransactionRequest;
 import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;

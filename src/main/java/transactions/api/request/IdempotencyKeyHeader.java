@@ -1,10 +1,11 @@
-package transactions.api;
+package transactions.api.request;
 
 import org.springframework.http.HttpHeaders;
+import transactions.api.error.InvalidRequestException;
 
-final class IdempotencyKeyHeader {
+public final class IdempotencyKeyHeader {
 
-  static final String NAME = "Idempotency-Key";
+  private static final String NAME = "Idempotency-Key";
   private static final String INVALID_IDEMPOTENCY_KEY = "INVALID_IDEMPOTENCY_KEY";
   private static final int MAX_LENGTH = 64;
 
@@ -15,7 +16,7 @@ final class IdempotencyKeyHeader {
    * String} joins repeated fields with commas, which would hide a second field and turn it into
    * part of the key (spec D8).
    */
-  static String parse(HttpHeaders headers) {
+  public static String parse(HttpHeaders headers) {
     var values = headers.get(NAME);
     if (values == null) {
       return null;

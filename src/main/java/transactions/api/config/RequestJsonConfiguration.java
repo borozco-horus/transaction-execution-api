@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.config;
 
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;

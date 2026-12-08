@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.response;
 
 import java.util.List;
 import transactions.application.query.TransactionPage;
@@ -6,7 +6,7 @@ import transactions.application.query.TransactionPage;
 public record TransactionPageResponse(
     List<TransactionResponse> items, int page, int limit, boolean hasNext) {
 
-  static TransactionPageResponse from(TransactionPage result, int page, int limit) {
+  public static TransactionPageResponse from(TransactionPage result, int page, int limit) {
     return new TransactionPageResponse(
         result.items().stream().map(TransactionResponse::from).toList(),
         page,

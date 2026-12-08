@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.request;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import transactions.api.error.InvalidRequestException;
 import transactions.application.query.TransactionFilter;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;

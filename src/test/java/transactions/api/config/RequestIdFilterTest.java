@@ -1,4 +1,4 @@
-package transactions.api;
+package transactions.api.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
