@@ -32,11 +32,11 @@ public class ApiExceptionHandler {
   private static final int MAX_LOGGED_FRAMES = 50;
   // Spec D13: the accountId violations are request errors that keep the codes of the JSON-shape
   // checks; every other violation is its own code.
-  private static final Map<TransactionViolation, String> ACCOUNT_ID_CODES =
+  private static final Map<TransactionViolation, RequestError> ACCOUNT_ID_CODES =
       Map.of(
-          TransactionViolation.BLANK_ACCOUNT_ID, InvalidRequestException.MISSING_FIELD,
-          TransactionViolation.ACCOUNT_ID_TOO_LONG, InvalidRequestException.FIELD_TOO_LONG,
-          TransactionViolation.INVALID_ACCOUNT_ID, InvalidRequestException.INVALID_FIELD_VALUE);
+          TransactionViolation.BLANK_ACCOUNT_ID, RequestError.MISSING_FIELD,
+          TransactionViolation.ACCOUNT_ID_TOO_LONG, RequestError.FIELD_TOO_LONG,
+          TransactionViolation.INVALID_ACCOUNT_ID, RequestError.INVALID_FIELD_VALUE);
 
   // Spec D21: the fixed detail of a 400 by "code/field", or by "code" alone when the field is any
   // or absent. Sentences never include the received value, a parser message or a client name.
@@ -101,7 +101,7 @@ public class ApiExceptionHandler {
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
     if (ACCOUNT_ID_CODES.containsKey(e.violation())) {
-      return badRequest(codeFor(e.violation()), "accountId");
+      return badRequest(ACCOUNT_ID_CODES.get(e.violation()), "accountId");
     }
     var status = statusFor(e.violation());
     return ResponseEntity.status(status)
@@ -134,7 +134,7 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(InvalidRequestException.class)
   ResponseEntity<ProblemDetail> invalidRequest(InvalidRequestException e) {
-    return badRequest(e.code(), e.field());
+    return badRequest(e.error(), e.field());
   }
 
   // The body could not be read as a request: report the field when Jackson names one, never the
@@ -143,10 +143,10 @@ public class ApiExceptionHandler {
   ResponseEntity<ProblemDetail> unreadable(HttpMessageNotReadableException e) {
     return switch (e.getCause()) {
       case UnrecognizedPropertyException unknown ->
-          badRequest("UNKNOWN_FIELD", unknown.getPropertyName());
+          badRequest(RequestError.UNKNOWN_FIELD, unknown.getPropertyName());
       case DatabindException databind when fieldOf(databind) != null ->
-          badRequest(InvalidRequestException.INVALID_FIELD_VALUE, fieldOf(databind));
-      case null, default -> badRequest(InvalidRequestException.MALFORMED_REQUEST, null);
+          badRequest(RequestError.INVALID_FIELD_VALUE, fieldOf(databind));
+      case null, default -> badRequest(RequestError.MALFORMED_REQUEST, null);
     };
   }
 
@@ -181,7 +181,7 @@ public class ApiExceptionHandler {
   // dropped.
   @ExceptionHandler(InvalidParameterException.class)
   ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
-    return badRequest(InvalidRequestException.MALFORMED_REQUEST, null, QUERY_STRING_DETAIL);
+    return badRequest(RequestError.MALFORMED_REQUEST, null, QUERY_STRING_DETAIL);
   }
 
   // Spec D10, D18 and AC 44: the exception type, the root cause type, the SQLState and the stack
@@ -250,16 +250,17 @@ public class ApiExceptionHandler {
     return path.isEmpty() ? null : path.getFirst().getPropertyName();
   }
 
-  private static ResponseEntity<ProblemDetail> badRequest(String code, String field) {
+  private static ResponseEntity<ProblemDetail> badRequest(RequestError error, String field) {
     var detail =
         BAD_REQUEST_DETAILS.getOrDefault(
-            code + "/" + field, BAD_REQUEST_DETAILS.getOrDefault(code, GENERIC_DETAIL));
-    return badRequest(code, field, detail);
+            error + "/" + field, BAD_REQUEST_DETAILS.getOrDefault(error.name(), GENERIC_DETAIL));
+    return badRequest(error, field, detail);
   }
 
   private static ResponseEntity<ProblemDetail> badRequest(
-      String code, String field, String detail) {
-    var problem = ProblemDetails.of(HttpStatus.BAD_REQUEST, "Invalid request", code, detail);
+      RequestError error, String field, String detail) {
+    var problem =
+        ProblemDetails.of(HttpStatus.BAD_REQUEST, "Invalid request", error.name(), detail);
     if (field != null) {
       problem.setProperty("field", truncate(field));
     }
@@ -274,7 +275,8 @@ public class ApiExceptionHandler {
   }
 
   public static String codeFor(TransactionViolation violation) {
-    return ACCOUNT_ID_CODES.getOrDefault(violation, violation.name());
+    var requestError = ACCOUNT_ID_CODES.get(violation);
+    return requestError == null ? violation.name() : requestError.name();
   }
 
   // Spec D3: 422 only for business rules R5 to R7; scale and range are request errors.

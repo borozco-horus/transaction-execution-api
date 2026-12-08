@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.api.error.InvalidRequestException;
 import transactions.api.error.ProblemDetails;
+import transactions.api.error.RequestError;
 import transactions.api.request.ExecuteTransactionRequest;
 import transactions.api.request.IdempotencyKeyHeader;
 import transactions.api.response.TransactionResponse;
@@ -34,7 +35,7 @@ class TransactionCommandController {
       @RequestBody(required = false) ExecuteTransactionRequest request,
       @RequestHeader HttpHeaders headers) {
     if (request == null) {
-      throw new InvalidRequestException(InvalidRequestException.MALFORMED_REQUEST, null);
+      throw InvalidRequestException.of(RequestError.MALFORMED_REQUEST);
     }
     // Body errors are reported before header errors.
     var valid = request.validated();

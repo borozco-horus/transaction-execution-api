@@ -3,6 +3,7 @@ package transactions.api.request;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import transactions.api.error.InvalidRequestException;
+import transactions.api.error.RequestError;
 
 public final class TransactionIdPath {
 
@@ -15,7 +16,7 @@ public final class TransactionIdPath {
 
   public static UUID parse(String id) {
     if (!CANONICAL_UUID.matcher(id).matches()) {
-      throw new InvalidRequestException("INVALID_TRANSACTION_ID", null);
+      throw InvalidRequestException.of(RequestError.INVALID_TRANSACTION_ID);
     }
     return UUID.fromString(id);
   }

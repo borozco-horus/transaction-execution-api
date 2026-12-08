@@ -2,11 +2,11 @@ package transactions.api.request;
 
 import org.springframework.http.HttpHeaders;
 import transactions.api.error.InvalidRequestException;
+import transactions.api.error.RequestError;
 
 public final class IdempotencyKeyHeader {
 
   private static final String NAME = "Idempotency-Key";
-  private static final String INVALID_IDEMPOTENCY_KEY = "INVALID_IDEMPOTENCY_KEY";
   private static final int MAX_LENGTH = 64;
 
   private IdempotencyKeyHeader() {}
@@ -22,11 +22,11 @@ public final class IdempotencyKeyHeader {
       return null;
     }
     if (values.size() != 1) {
-      throw new InvalidRequestException(INVALID_IDEMPOTENCY_KEY, null);
+      throw InvalidRequestException.of(RequestError.INVALID_IDEMPOTENCY_KEY);
     }
     var key = values.getFirst();
     if (key.isEmpty() || key.length() > MAX_LENGTH || !isPrintableAscii(key)) {
-      throw new InvalidRequestException(INVALID_IDEMPOTENCY_KEY, null);
+      throw InvalidRequestException.of(RequestError.INVALID_IDEMPOTENCY_KEY);
     }
     return key;
   }

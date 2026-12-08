@@ -149,9 +149,9 @@ class ApiExceptionHandlerTest {
         "UNKNOWN_QUERY_PARAMETER | anything | The query parameter is not allowed. Allowed parameters: accountId, status, type, page, limit."
       })
   void aBadRequestCarriesTheFixedDetailOfItsCodeAndField(
-      String code, String field, String expectedDetail) {
+      RequestError error, String field, String expectedDetail) {
     var response =
-        new ApiExceptionHandler().invalidRequest(new InvalidRequestException(code, field));
+        new ApiExceptionHandler().invalidRequest(InvalidRequestException.of(error, field));
 
     assertThat(response.getStatusCode().value()).isEqualTo(400);
     assertThat(response.getBody().getDetail()).isEqualTo(expectedDetail);
@@ -171,7 +171,7 @@ class ApiExceptionHandlerTest {
   void aCombinationOutsideTheTableKeepsTheGenericDetail() {
     var response =
         new ApiExceptionHandler()
-            .invalidRequest(new InvalidRequestException("MISSING_FIELD", "description"));
+            .invalidRequest(InvalidRequestException.of(RequestError.MISSING_FIELD, "description"));
 
     assertThat(response.getBody().getDetail()).isEqualTo("The request is not valid.");
   }

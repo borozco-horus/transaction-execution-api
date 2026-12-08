@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
 import transactions.api.error.InvalidRequestException;
+import transactions.api.error.RequestError;
 import transactions.application.command.ExecuteTransactionCommand;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionType;
@@ -49,7 +50,7 @@ public record ExecuteTransactionRequest(
 
   private static TransactionType transactionType(String name) {
     if (!TYPE_NAMES.contains(name)) {
-      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, "type");
+      throw InvalidRequestException.of(RequestError.INVALID_FIELD_VALUE, "type");
     }
     return TransactionType.valueOf(name);
   }
@@ -63,7 +64,7 @@ public record ExecuteTransactionRequest(
 
   private static void requireMaxLength(String value, int maxLength, String field) {
     if (value.codePointCount(0, value.length()) > maxLength) {
-      throw new InvalidRequestException(InvalidRequestException.FIELD_TOO_LONG, field);
+      throw InvalidRequestException.of(RequestError.FIELD_TOO_LONG, field);
     }
   }
 
@@ -77,11 +78,11 @@ public record ExecuteTransactionRequest(
   // Spec D3 and AC 39: PostgreSQL text cannot store U+0000.
   private static void requireNoNul(String value, String field) {
     if (value.indexOf('\u0000') >= 0) {
-      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, field);
+      throw InvalidRequestException.of(RequestError.INVALID_FIELD_VALUE, field);
     }
   }
 
   private static InvalidRequestException missing(String field) {
-    return new InvalidRequestException(InvalidRequestException.MISSING_FIELD, field);
+    return InvalidRequestException.of(RequestError.MISSING_FIELD, field);
   }
 }

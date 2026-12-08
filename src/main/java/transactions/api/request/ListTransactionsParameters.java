@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.util.MultiValueMap;
 import transactions.api.error.InvalidRequestException;
+import transactions.api.error.RequestError;
 import transactions.application.query.ListTransactionsQuery;
 import transactions.application.query.TransactionFilter;
 import transactions.domain.AccountId;
@@ -16,7 +17,6 @@ import transactions.domain.TransactionViolationException;
 
 public final class ListTransactionsParameters {
 
-  private static final String INVALID_QUERY_PARAMETER = "INVALID_QUERY_PARAMETER";
   // Spec D7: names are case-sensitive.
   private static final Set<String> KNOWN_NAMES =
       Set.of("accountId", "status", "type", "page", "limit");
@@ -31,7 +31,7 @@ public final class ListTransactionsParameters {
   public static ListTransactionsQuery parse(MultiValueMap<String, String> parameters) {
     for (var name : parameters.keySet()) {
       if (!KNOWN_NAMES.contains(name)) {
-        throw new InvalidRequestException("UNKNOWN_QUERY_PARAMETER", name);
+        throw InvalidRequestException.of(RequestError.UNKNOWN_QUERY_PARAMETER, name);
       }
     }
     var filter =
@@ -52,7 +52,7 @@ public final class ListTransactionsParameters {
             .map(value -> number(value, MAX_LIMIT, "limit"))
             .orElse(DEFAULT_LIMIT);
     if ((long) page * limit > MAX_REACHABLE_ROW) {
-      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "page");
+      throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, "page");
     }
     return new ListTransactionsQuery(filter, page, limit);
   }
@@ -61,7 +61,7 @@ public final class ListTransactionsParameters {
   private static Optional<String> single(MultiValueMap<String, String> parameters, String name) {
     var values = parameters.getOrDefault(name, List.of());
     if (values.size() > 1) {
-      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, name);
+      throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, name);
     }
     return values.stream().findFirst();
   }
@@ -71,7 +71,7 @@ public final class ListTransactionsParameters {
     try {
       return new AccountId(value).value();
     } catch (TransactionViolationException e) {
-      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "accountId");
+      throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, "accountId");
     }
   }
 
@@ -80,18 +80,18 @@ public final class ListTransactionsParameters {
     return Arrays.stream(enumType.getEnumConstants())
         .filter(constant -> constant.name().equals(value))
         .findFirst()
-        .orElseThrow(() -> new InvalidRequestException(INVALID_QUERY_PARAMETER, field));
+        .orElseThrow(() -> InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, field));
   }
 
   // Spec D7: ASCII digits only, so no sign, space, exponent or non-ASCII digit; BigInteger avoids
   // overflow on long digit strings.
   private static int number(String value, int max, String field) {
     if (value.isEmpty() || !value.chars().allMatch(c -> c >= '0' && c <= '9')) {
-      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, field);
+      throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, field);
     }
     var number = new BigInteger(value);
     if (number.signum() == 0 || number.compareTo(BigInteger.valueOf(max)) > 0) {
-      throw new InvalidRequestException(INVALID_QUERY_PARAMETER, field);
+      throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, field);
     }
     return number.intValueExact();
   }

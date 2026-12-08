@@ -2,24 +2,33 @@ package transactions.api.error;
 
 public class InvalidRequestException extends RuntimeException {
 
-  public static final String MALFORMED_REQUEST = "MALFORMED_REQUEST";
-  public static final String INVALID_FIELD_VALUE = "INVALID_FIELD_VALUE";
-  public static final String MISSING_FIELD = "MISSING_FIELD";
-  public static final String FIELD_TOO_LONG = "FIELD_TOO_LONG";
-
-  private final String code;
+  private final RequestError error;
   private final String field;
 
-  public InvalidRequestException(String code, String field) {
-    super(code + (field == null ? "" : ": " + field));
-    this.code = code;
+  private InvalidRequestException(RequestError error, String field) {
+    super(error + (field == null ? "" : ": " + field));
+    this.error = error;
     this.field = field;
   }
 
-  public String code() {
-    return code;
+  /** An error of the request as a whole, with no field to blame. */
+  public static InvalidRequestException of(RequestError error) {
+    return new InvalidRequestException(error, null);
   }
 
+  public static InvalidRequestException of(RequestError error, String field) {
+    return new InvalidRequestException(error, field);
+  }
+
+  public RequestError error() {
+    return error;
+  }
+
+  public String code() {
+    return error.name();
+  }
+
+  /** Null when the error is of the request as a whole. */
   public String field() {
     return field;
   }
