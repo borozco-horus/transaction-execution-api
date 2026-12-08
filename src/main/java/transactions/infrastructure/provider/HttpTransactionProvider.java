@@ -69,29 +69,41 @@ public class HttpTransactionProvider implements TransactionProvider {
     if (!breaker.tryAcquirePermission()) {
       return new ProviderOutcome.NotReached();
     }
-    for (int retry = 0; ; retry++) {
-      var outcome = sendAndRecord(request);
-      if (!(outcome instanceof ProviderOutcome.NotReached) || retry == BACKOFFS.length) {
-        return outcome;
-      }
-      var fullWait = BACKOFFS[retry];
-      var elapsed = Duration.ofNanos(System.nanoTime() - start);
-      if (elapsed.plus(fullWait).plus(connectTimeout).compareTo(responseTimeout.dividedBy(2)) > 0) {
-        return outcome;
-      }
-      if (!breaker.tryAcquirePermission()) {
-        return outcome;
-      }
-      try {
-        backoff.pause(
-            Duration.ofMillis(
-                ThreadLocalRandom.current()
-                    .nextLong(fullWait.toMillis() / 2, fullWait.toMillis() + 1)));
-      } catch (InterruptedException e) {
-        breaker.releasePermission();
-        Thread.currentThread().interrupt();
-        return outcome;
-      }
+    var outcome = sendAndRecord(request);
+    for (int retry = 0; mayRetry(outcome, retry, start) && waitBeforeRetry(retry); retry++) {
+      outcome = sendAndRecord(request);
+    }
+    return outcome;
+  }
+
+  // A retry must fit in half the response timeout, its full wait and a connect timeout included.
+  private boolean mayRetry(ProviderOutcome outcome, int retry, long start) {
+    if (!(outcome instanceof ProviderOutcome.NotReached) || retry == BACKOFFS.length) {
+      return false;
+    }
+    var elapsed = Duration.ofNanos(System.nanoTime() - start);
+    return elapsed
+            .plus(BACKOFFS[retry])
+            .plus(connectTimeout)
+            .compareTo(responseTimeout.dividedBy(2))
+        <= 0;
+  }
+
+  // Returns false when the circuit refuses the next attempt or the wait is interrupted. The wait
+  // is random between half the backoff and the whole of it.
+  private boolean waitBeforeRetry(int retry) {
+    if (!breaker.tryAcquirePermission()) {
+      return false;
+    }
+    var fullWait = BACKOFFS[retry].toMillis();
+    try {
+      backoff.pause(
+          Duration.ofMillis(ThreadLocalRandom.current().nextLong(fullWait / 2, fullWait + 1)));
+      return true;
+    } catch (InterruptedException e) {
+      breaker.releasePermission();
+      Thread.currentThread().interrupt();
+      return false;
     }
   }
 
