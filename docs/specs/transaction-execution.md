@@ -26,7 +26,7 @@ Labels: **REQUIREMENT** = stated by the challenge. **ASSUMPTION** = our reading 
 - Currency conversion or multiple currencies.
 - Automatic reconciliation of UNKNOWN/PENDING transactions (manual or future work).
 - Automatic retries of a provider request that may have been sent. Only a call proven not sent is retried (D19).
-- Messaging, CQRS, microservices, Kubernetes manifests.
+- Messaging, a separate read model or event sourcing, microservices, Kubernetes manifests. Commands and queries are separated in code only, over the same table (ADR 0004, 2026-12-07).
 
 ## 3. Input and data constraints
 - A1 DECISION: `amount` scale is evaluated after stripping trailing zeros and never rounded. `10.000` is valid (stored as 10.00), `10.001` is invalid.

@@ -66,23 +66,26 @@ Other design choices: explicit SQL (`JdbcClient`) and Flyway, no JPA, so the ato
 
 ```mermaid
 flowchart TB
-    api["api<br/>controller, error mapping"]
-    infra["infrastructure<br/>JDBC repository, HTTP provider client"]
+    api["api<br/>command and query controllers, error mapping"]
+    infra["infrastructure<br/>JDBC command and query adapters, HTTP provider client"]
     subgraph application
-        uc["use cases<br/>ExecuteTransaction, QueryTransactions"]
-        repo[/"port: TransactionRepository"/]
+        cmd["command<br/>ExecuteTransactionHandler"]
+        qry["query<br/>GetTransactionByIdHandler, ListTransactionsHandler"]
+        repo[/"ports: TransactionCommandRepository, TransactionQueryRepository"/]
         prov[/"port: TransactionProvider"/]
     end
     domain["domain<br/>Transaction, money rules R5 to R7"]
-    api --> uc
-    uc --> repo
-    uc --> prov
+    api --> cmd
+    api --> qry
+    cmd --> repo
+    qry --> repo
+    cmd --> prov
     infra -. implements .-> repo
     infra -. implements .-> prov
     application --> domain
 ```
 
-`api` and `infrastructure` may also use `domain` types. ArchUnit enforces these rules ([architecture](docs/architecture.md#layers)).
+`api` and `infrastructure` may also use `domain` types. The command and query sides share only the domain and the table ([ADR 0004](docs/adr/0004-command-query-separation.md)). ArchUnit enforces these rules ([architecture](docs/architecture.md#layers)).
 
 ## API
 
