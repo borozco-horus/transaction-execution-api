@@ -17,10 +17,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.exc.JacksonIOException;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import transactions.application.command.ProviderOutcome;
@@ -33,15 +29,9 @@ public class HttpTransactionProvider implements TransactionProvider {
   // Spec D19: the full backoff before each retry; the wait is random between half of it and it.
   private static final Duration[] BACKOFFS = {Duration.ofMillis(100), Duration.ofMillis(200)};
 
-  // Floats are read as BigDecimal so a balance never passes through double.
-  private static final JsonMapper JSON =
-      JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private static final Logger log = LoggerFactory.getLogger(HttpTransactionProvider.class);
-
-  // The outcome of a call that was sent, and whether the provider counts as failing for the
-  // breaker.
-  private record Answer(ProviderOutcome outcome, boolean failure) {}
 
   private final RestClient client;
   private final Semaphore calls;
@@ -186,37 +176,13 @@ public class HttpTransactionProvider implements TransactionProvider {
     return new ProviderOutcome.Unknown(e.getCause().getClass().getName());
   }
 
-  private Answer send(ObjectNode request) {
+  private ProviderAnswer send(ObjectNode request) {
     return client
         .post()
         .uri(EXECUTE_PATH)
         .contentType(MediaType.APPLICATION_JSON)
         .body(JSON.writeValueAsBytes(request))
-        .exchange((req, response) -> {
-          JsonNode body;
-          try {
-            body = JSON.readTree(response.getBody());
-          } catch (JacksonIOException e) {
-            // The request was sent, so this is never NotReached, whatever the stream raised. It
-            // is a failure for the breaker whatever the status (spec D14).
-            return new Answer(new ProviderOutcome.Unknown(e.getCause().getClass().getName()), true);
-          } catch (JacksonException e) {
-            return new Answer(
-                ProviderResponseParser.unknownHttp(response.getStatusCode().value()),
-                response.getStatusCode().is5xxServerError());
-          }
-          if (response.getStatusCode().isError()) {
-            var outcome = ProviderResponseParser.rejected(body, response.getStatusCode().value());
-            return new Answer(
-                outcome,
-                response.getStatusCode().is5xxServerError()
-                    && !(outcome instanceof ProviderOutcome.Rejected));
-          }
-          if (response.getStatusCode().value() != 200) {
-            return new Answer(
-                ProviderResponseParser.unknownHttp(response.getStatusCode().value()), false);
-          }
-          return new Answer(ProviderResponseParser.approved(body), false);
-        });
+        .exchange((req, response) ->
+            ProviderResponseParser.parse(response.getStatusCode(), response.getBody()));
   }
 }

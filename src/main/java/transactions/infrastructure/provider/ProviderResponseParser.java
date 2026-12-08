@@ -1,9 +1,16 @@
 package transactions.infrastructure.provider;
 
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Optional;
+import org.springframework.http.HttpStatusCode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import transactions.application.command.ProviderOutcome;
 import transactions.domain.MoneyAmount;
 import transactions.domain.TransactionViolationException;
@@ -15,36 +22,85 @@ final class ProviderResponseParser {
   private static final int MAX_CODE_CODE_POINTS = 64;
   private static final int MAX_MESSAGE_CODE_POINTS = 512;
 
+  // Floats are read as BigDecimal so a balance never passes through double.
+  private static final JsonMapper JSON =
+      JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+
   private ProviderResponseParser() {}
 
-  // Spec D6: anything short of a valid APPROVED is UNKNOWN. The balance is never rounded.
+  static ProviderAnswer parse(HttpStatusCode status, InputStream body) {
+    JsonNode json;
+    try {
+      json = JSON.readTree(body);
+    } catch (JacksonIOException e) {
+      // The request was sent, so this is never NotReached, whatever the stream raised. It is a
+      // failure for the breaker whatever the status (spec D14).
+      return new ProviderAnswer(
+          new ProviderOutcome.Unknown(e.getCause().getClass().getName()), true);
+    } catch (JacksonException e) {
+      return new ProviderAnswer(unknownHttp(status.value()), status.is5xxServerError());
+    }
+    return classify(status, json);
+  }
+
+  // Spec D14: of the responses that were read, only a 5xx without a valid REJECTED body is a
+  // failure for the breaker.
+  static ProviderAnswer classify(HttpStatusCode status, JsonNode body) {
+    if (status.isError()) {
+      var outcome = rejected(body, status.value());
+      return new ProviderAnswer(
+          outcome, status.is5xxServerError() && !(outcome instanceof ProviderOutcome.Rejected));
+    }
+    if (status.value() != 200) {
+      return new ProviderAnswer(unknownHttp(status.value()), false);
+    }
+    return new ProviderAnswer(approved(body), false);
+  }
+
+  // Spec D6: anything short of a valid APPROVED is UNKNOWN.
   static ProviderOutcome approved(JsonNode body) {
-    var transactionId = body.path("transactionId");
-    var balance = body.path("balance");
-    var executedAt = body.path("executedAt");
-    if (!"APPROVED".equals(body.path("status").stringValue(null))
-        || !transactionId.isString()
-        || transactionId.stringValue().isBlank()
-        || transactionId.stringValue().codePointCount(0, transactionId.stringValue().length())
-            > MAX_TRANSACTION_ID_LENGTH
-        || transactionId.stringValue().contains("\u0000")
-        || !balance.isNumber()
-        || !executedAt.isString()) {
+    if (!"APPROVED".equals(body.path("status").stringValue(null))) {
       return unknownHttp(200);
     }
-    BigDecimal amount;
+    var transactionId = validTransactionId(body.path("transactionId"));
+    var balance = validBalance(body.path("balance"));
+    var executedAt = validExecutedAt(body.path("executedAt"));
+    if (transactionId.isEmpty() || balance.isEmpty() || executedAt.isEmpty()) {
+      return unknownHttp(200);
+    }
+    return new ProviderOutcome.Approved(transactionId.get(), balance.get(), executedAt.get());
+  }
+
+  private static Optional<String> validTransactionId(JsonNode node) {
+    return Optional.of(node)
+        .filter(JsonNode::isString)
+        .map(JsonNode::stringValue)
+        .filter(id -> !id.isBlank())
+        .filter(id -> id.codePointCount(0, id.length()) <= MAX_TRANSACTION_ID_LENGTH)
+        .filter(id -> !id.contains("\u0000"));
+  }
+
+  // The balance is never rounded.
+  private static Optional<BigDecimal> validBalance(JsonNode node) {
+    if (!node.isNumber()) {
+      return Optional.empty();
+    }
     try {
-      amount = new MoneyAmount(balance.decimalValue()).value();
+      return Optional.of(new MoneyAmount(node.decimalValue()).value());
     } catch (TransactionViolationException e) {
-      return unknownHttp(200);
+      return Optional.empty();
     }
-    Instant instant;
+  }
+
+  private static Optional<Instant> validExecutedAt(JsonNode node) {
+    if (!node.isString()) {
+      return Optional.empty();
+    }
     try {
-      instant = Instant.parse(executedAt.stringValue());
+      return Optional.of(Instant.parse(node.stringValue()));
     } catch (DateTimeParseException e) {
-      return unknownHttp(200);
+      return Optional.empty();
     }
-    return new ProviderOutcome.Approved(transactionId.stringValue(), amount, instant);
   }
 
   // Spec D6: NUL is removed first, then the code must be non-blank, then both are cut by code

@@ -2,11 +2,15 @@ package transactions.infrastructure.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatusCode;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -141,6 +145,48 @@ class ProviderResponseParserTest {
   void anUnknownHttpOutcomeNamesOnlyTheStatus() {
     assertThat(ProviderResponseParser.unknownHttp(503))
         .isEqualTo(new ProviderOutcome.Unknown("http-503"));
+  }
+
+  // Spec D14: a 5xx without a valid REJECTED body is the only response that fails the breaker.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "500 | {\"status\": \"REJECTED\", \"code\": \"DOWN\"} | false",
+        "500 | {\"status\": \"ERROR\"} | true",
+        "503 | {} | true",
+        "429 | {} | false",
+        "422 | {\"status\": \"REJECTED\", \"code\": \"NO_FUNDS\"} | false",
+        "201 | {\"status\": \"APPROVED\"} | false",
+        "200 | {} | false"
+      })
+  void onlyA5xxWithoutAValidRejectionFailsTheBreaker(int status, String body, boolean failure) {
+    var answer = ProviderResponseParser.classify(HttpStatusCode.valueOf(status), json(body));
+
+    assertThat(answer.failure()).isEqualTo(failure);
+  }
+
+  @Test
+  void aSuccessStatusOtherThan200IsUnknown() {
+    var answer =
+        ProviderResponseParser.classify(
+            HttpStatusCode.valueOf(201), approvedWithTransactionId("tx-1"));
+
+    assertThat(answer.outcome()).isEqualTo(new ProviderOutcome.Unknown("http-201"));
+  }
+
+  @Test
+  void aBodyThatIsNotJsonIsUnknownAndFailsTheBreakerOnlyFor5xx() {
+    assertThat(parse(502, "<html>"))
+        .isEqualTo(new ProviderAnswer(new ProviderOutcome.Unknown("http-502"), true));
+    assertThat(parse(200, "<html>"))
+        .isEqualTo(new ProviderAnswer(new ProviderOutcome.Unknown("http-200"), false));
+  }
+
+  private static ProviderAnswer parse(int status, String body) {
+    return ProviderResponseParser.parse(
+        HttpStatusCode.valueOf(status),
+        new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
   }
 
   private static JsonNode approvedWithTransactionId(String transactionId) {
