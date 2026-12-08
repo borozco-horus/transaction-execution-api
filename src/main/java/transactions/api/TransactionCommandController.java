@@ -32,16 +32,17 @@ class TransactionCommandController {
       @RequestHeader HttpHeaders headers) {
     var command = ExecuteTransactionCommandMapper.toCommand(body, headers);
     var transaction = executeTransactionHandler.handle(command);
-    return ResponseEntity.status(successStatus(transaction))
-        .location(URI.create("/transactions/" + transaction.id()))
-        .body(TransactionResponse.from(transaction));
-  }
-
-  private static HttpStatus successStatus(Transaction transaction) {
     return switch (transaction.status()) {
-      case EXECUTED, REJECTED -> HttpStatus.CREATED;
-      case UNKNOWN, PENDING -> HttpStatus.ACCEPTED;
+      case EXECUTED, REJECTED -> respond(HttpStatus.CREATED, transaction);
+      case UNKNOWN, PENDING -> respond(HttpStatus.ACCEPTED, transaction);
       case FAILED -> throw new ProviderNotReachedException(transaction.id());
     };
+  }
+
+  private static ResponseEntity<TransactionResponse> respond(
+      HttpStatus status, Transaction transaction) {
+    return ResponseEntity.status(status)
+        .location(URI.create("/transactions/" + transaction.id()))
+        .body(TransactionResponse.from(transaction));
   }
 }
