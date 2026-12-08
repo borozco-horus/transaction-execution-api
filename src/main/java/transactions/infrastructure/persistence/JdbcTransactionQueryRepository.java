@@ -1,9 +1,10 @@
 package transactions.infrastructure.persistence;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import transactions.application.query.TransactionFilter;
@@ -29,17 +30,13 @@ public class JdbcTransactionQueryRepository implements TransactionQueryRepositor
 
   @Override
   public List<Transaction> findPage(TransactionFilter filter, long offset, int limit) {
-    var predicates = new ArrayList<String>();
-    if (filter.accountId() != null) {
-      predicates.add("account_id = :accountId");
-    }
-    if (filter.status() != null) {
-      predicates.add("status = :status");
-    }
-    if (filter.type() != null) {
-      predicates.add("type = :type");
-    }
-    var where = predicates.isEmpty() ? "" : "WHERE " + String.join(" AND ", predicates) + " ";
+    var criteria = Criterion.presentIn(filter);
+    var where =
+        criteria.isEmpty()
+            ? ""
+            : "WHERE "
+                + criteria.stream().map(Criterion::predicate).collect(Collectors.joining(" AND "))
+                + " ";
     var statement =
         jdbc.sql(
             "SELECT "
@@ -47,19 +44,35 @@ public class JdbcTransactionQueryRepository implements TransactionQueryRepositor
                 + " FROM transactions "
                 + where
                 + "ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset");
-    if (filter.accountId() != null) {
-      statement = statement.param("accountId", filter.accountId());
-    }
-    if (filter.status() != null) {
-      statement = statement.param("status", filter.status().name());
-    }
-    if (filter.type() != null) {
-      statement = statement.param("type", filter.type().name());
+    for (var criterion : criteria) {
+      statement = statement.param(criterion.parameter(), criterion.value());
     }
     return statement
         .param("limit", limit)
         .param("offset", offset)
         .query(TransactionRowMapper::mapRow)
         .list();
+  }
+
+  // One equality test per filter component that was given; columns and parameter names are
+  // constants, so no client text reaches the SQL string.
+  private record Criterion(String column, String parameter, Object value) {
+
+    static List<Criterion> presentIn(TransactionFilter filter) {
+      return Stream.of(
+              new Criterion("account_id", "accountId", filter.accountId()),
+              new Criterion("status", "status", name(filter.status())),
+              new Criterion("type", "type", name(filter.type())))
+          .filter(criterion -> criterion.value() != null)
+          .toList();
+    }
+
+    String predicate() {
+      return column + " = :" + parameter;
+    }
+
+    private static String name(Enum<?> value) {
+      return value == null ? null : value.name();
+    }
   }
 }
