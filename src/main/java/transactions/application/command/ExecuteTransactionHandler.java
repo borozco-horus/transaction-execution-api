@@ -12,9 +12,8 @@ import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
 
-// Log lines carry only the id, the outcome, the provider transaction id and the cause type of an
-// UNKNOWN outcome (an HTTP status or an exception class name): exception messages from the
-// database can echo row values such as accountId (spec D10).
+// Log lines never carry an exception message: database errors can echo row values such as
+// accountId.
 public class ExecuteTransactionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ExecuteTransactionHandler.class);
@@ -37,8 +36,6 @@ public class ExecuteTransactionHandler {
     };
   }
 
-  // What follows once the row of a command is settled: a provider call for a PENDING row this
-  // request owns, or the answer from a row another request already stored.
   private sealed interface Admission {
     record Execute(Transaction pending) implements Admission {}
 
@@ -65,8 +62,7 @@ public class ExecuteTransactionHandler {
     return replay(storedForKey(command.idempotencyKey(), requestHash));
   }
 
-  // Spec D20: only a FAILED transaction is re-attempted, and one conditional update decides which
-  // replay does it. The loser answers from the row as it is now.
+  // Only a FAILED transaction is re-attempted; one conditional update decides which replay does it.
   private Admission replay(Transaction stored) {
     if (stored.status() != TransactionStatus.FAILED) {
       return new Admission.Replay(stored);
@@ -110,11 +106,8 @@ public class ExecuteTransactionHandler {
     };
   }
 
-  // A conflict on the key means a committed row holds it: each repository statement is its own
-  // committed transaction, ON CONFLICT DO NOTHING waits for an insert in progress, the next read
-  // takes a new snapshot and rows are never deleted. A missing row means the data was changed
-  // from outside; it surfaces as a 500.
   private Transaction storedForKey(String idempotencyKey, byte[] requestHash) {
+    // ON CONFLICT DO NOTHING reports only a committed row and rows are never deleted, so it exists.
     var stored = repository.findByIdempotencyKey(idempotencyKey).orElseThrow();
     if (!MessageDigest.isEqual(stored.requestHash(), requestHash)) {
       throw new IdempotencyKeyReusedException();
@@ -122,9 +115,7 @@ public class ExecuteTransactionHandler {
     return stored.transaction();
   }
 
-  // Spec D6: after the PENDING insert the request may already have reached the provider, so an
-  // unexpected failure of the adapter is a doubt, not a 500 that leaves the row PENDING. Errors
-  // (Throwable that is not an Exception) are not classified.
+  // The request may already have reached the provider, so an adapter failure is UNKNOWN, not a 500.
   private ProviderOutcome callProvider(Transaction pending) {
     try {
       return provider.execute(pending);
@@ -133,8 +124,6 @@ public class ExecuteTransactionHandler {
     }
   }
 
-  // Spec D10: nothing is overwritten. The response follows the persisted row, or stays PENDING
-  // when the row cannot be read or is still PENDING.
   private Transaction persistedAfterMissedUpdate(Transaction pending, Transaction completed) {
     Optional<Transaction> persisted;
     try {
@@ -159,7 +148,7 @@ public class ExecuteTransactionHandler {
     return persisted.orElse(pending);
   }
 
-  // Spec A7: truncated, never rounded, so the response matches what PostgreSQL stores.
+  // PostgreSQL stores microseconds: truncated so the response equals the stored row.
   private static Instant toMicros(Instant instant) {
     return instant.truncatedTo(ChronoUnit.MICROS);
   }

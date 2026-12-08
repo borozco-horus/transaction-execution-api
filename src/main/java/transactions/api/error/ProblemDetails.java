@@ -3,7 +3,6 @@ package transactions.api.error;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 
-/** Every error body of this API has a title, a fixed detail and a machine-readable code. */
 public final class ProblemDetails {
 
   private ProblemDetails() {}

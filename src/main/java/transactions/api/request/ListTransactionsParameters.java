@@ -17,13 +17,11 @@ import transactions.domain.TransactionViolationException;
 
 public final class ListTransactionsParameters {
 
-  // Spec D7: names are case-sensitive.
   private static final Set<String> KNOWN_NAMES =
       Set.of("accountId", "status", "type", "page", "limit");
   private static final int DEFAULT_PAGE = 1;
   private static final int DEFAULT_LIMIT = 20;
   private static final int MAX_LIMIT = 100;
-  // Spec D16: the deepest row an offset query can reach.
   private static final long MAX_REACHABLE_ROW = 10_000;
 
   private ListTransactionsParameters() {}
@@ -57,7 +55,6 @@ public final class ListTransactionsParameters {
     return new ListTransactionsQuery(filter, page, limit);
   }
 
-  // Spec D7: a parameter given more than once is invalid, even with equal values.
   private static Optional<String> single(MultiValueMap<String, String> parameters, String name) {
     var values = parameters.getOrDefault(name, List.of());
     if (values.size() > 1) {
@@ -66,7 +63,6 @@ public final class ListTransactionsParameters {
     return values.stream().findFirst();
   }
 
-  // Spec D7: the filter follows the accountId rules of a request, whatever the violation.
   private static String accountId(String value) {
     try {
       return new AccountId(value).value();
@@ -75,7 +71,6 @@ public final class ListTransactionsParameters {
     }
   }
 
-  // Spec D7: names match exactly, with no case folding or trimming.
   private static <E extends Enum<E>> E enumValue(String value, Class<E> enumType, String field) {
     return Arrays.stream(enumType.getEnumConstants())
         .filter(constant -> constant.name().equals(value))
@@ -83,12 +78,11 @@ public final class ListTransactionsParameters {
         .orElseThrow(() -> InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, field));
   }
 
-  // Spec D7: ASCII digits only, so no sign, space, exponent or non-ASCII digit; BigInteger avoids
-  // overflow on long digit strings.
   private static int number(String value, int max, String field) {
     if (value.isEmpty() || !value.chars().allMatch(c -> c >= '0' && c <= '9')) {
       throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, field);
     }
+    // BigInteger avoids overflow on long digit strings.
     var number = new BigInteger(value);
     if (number.signum() == 0 || number.compareTo(BigInteger.valueOf(max)) > 0) {
       throw InvalidRequestException.of(RequestError.INVALID_QUERY_PARAMETER, field);

@@ -15,7 +15,6 @@ import transactions.application.command.ProviderOutcome;
 import transactions.domain.MoneyAmount;
 import transactions.domain.TransactionViolationException;
 
-/** Turns a provider response body into an outcome; nothing from the body reaches a log. */
 final class ProviderResponseParser {
 
   private static final int MAX_TRANSACTION_ID_LENGTH = 128;
@@ -33,8 +32,8 @@ final class ProviderResponseParser {
     try {
       json = JSON.readTree(body);
     } catch (JacksonIOException e) {
-      // The request was sent, so this is never NotReached, whatever the stream raised. It is a
-      // failure for the breaker whatever the status (spec D14).
+      // The request was sent, so this is never NotReached, and it always counts as a breaker
+      // failure.
       return new ProviderAnswer(
           new ProviderOutcome.Unknown(e.getCause().getClass().getName()), true);
     } catch (JacksonException e) {
@@ -43,8 +42,7 @@ final class ProviderResponseParser {
     return classify(status, json);
   }
 
-  // Spec D14: of the responses that were read, only a 5xx without a valid REJECTED body is a
-  // failure for the breaker.
+  // Only a 5xx without a valid REJECTED body is a failure for the breaker.
   static ProviderAnswer classify(HttpStatusCode status, JsonNode body) {
     if (status.isError()) {
       var outcome = rejected(body, status.value());
@@ -57,7 +55,6 @@ final class ProviderResponseParser {
     return new ProviderAnswer(approved(body), false);
   }
 
-  // Spec D6: anything short of a valid APPROVED is UNKNOWN.
   static ProviderOutcome approved(JsonNode body) {
     if (!"APPROVED".equals(body.path("status").stringValue(null))) {
       return unknownHttp(200);
@@ -80,7 +77,6 @@ final class ProviderResponseParser {
         .filter(id -> !id.contains("\u0000"));
   }
 
-  // The balance is never rounded.
   private static Optional<BigDecimal> validBalance(JsonNode node) {
     if (!node.isNumber()) {
       return Optional.empty();
@@ -103,8 +99,6 @@ final class ProviderResponseParser {
     }
   }
 
-  // Spec D6: NUL is removed first, then the code must be non-blank, then both are cut by code
-  // points so a surrogate pair is never split.
   static ProviderOutcome rejected(JsonNode body, int status) {
     var code = body.path("code");
     var message = body.path("message");
@@ -123,7 +117,6 @@ final class ProviderResponseParser {
         cleanMessage == null ? null : truncate(cleanMessage, MAX_MESSAGE_CODE_POINTS));
   }
 
-  // The cause type names only the status: nothing from the body reaches the log (spec D10).
   static ProviderOutcome unknownHttp(int status) {
     return new ProviderOutcome.Unknown("http-" + status);
   }

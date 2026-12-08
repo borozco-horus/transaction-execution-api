@@ -16,7 +16,7 @@ import transactions.application.command.TransactionProvider;
 @EnableConfigurationProperties(ProviderProperties.class)
 public class ProviderConfiguration {
 
-  // The breaker belongs to the adapter, so its state changes are logged under the adapter's name.
+  // Breaker state changes are logged under the adapter's logger name.
   private static final Logger log = LoggerFactory.getLogger(HttpTransactionProvider.class);
 
   @Bean
@@ -29,7 +29,6 @@ public class ProviderConfiguration {
         properties, restClient(properties), circuitBreaker(properties.circuitBreaker()), backoff);
   }
 
-  // Redirects are never followed (spec D6) and the JDK client does not retry on its own here.
   private static RestClient restClient(ProviderProperties properties) {
     var httpClient =
         HttpClient.newBuilder()
@@ -44,7 +43,6 @@ public class ProviderConfiguration {
         .build();
   }
 
-  // The default is no background transition: the state changes on the first call after the wait.
   private static CircuitBreaker circuitBreaker(ProviderProperties.CircuitBreaker properties) {
     var breaker =
         CircuitBreaker.of(

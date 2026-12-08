@@ -11,7 +11,7 @@ public class ListTransactionsHandler {
     this.repository = repository;
   }
 
-  // One extra row tells whether a next page exists without a total count (spec D7).
+  // One extra row tells whether a next page exists, without a count.
   public TransactionPage handle(ListTransactionsQuery query) {
     long offset = (long) (query.page() - 1) * query.limit();
     List<Transaction> rows = repository.findPage(query.filter(), offset, query.limit() + 1);

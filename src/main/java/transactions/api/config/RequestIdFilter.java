@@ -14,8 +14,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-// Spec D18. Highest precedence so that every log line and every response of the request, Actuator's
-// included, carries the id.
+// Highest precedence so that Actuator responses and every log line carry the id.
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class RequestIdFilter extends OncePerRequestFilter {
@@ -38,7 +37,6 @@ class RequestIdFilter extends OncePerRequestFilter {
     }
   }
 
-  // A rejected value is dropped without being logged: it comes from the client.
   private static String requestIdOf(HttpServletRequest request) {
     var values = Collections.list(request.getHeaders(HEADER));
     if (values.size() == 1 && SAFE_ID.matcher(values.getFirst()).matches()) {

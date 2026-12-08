@@ -1,6 +1,5 @@
 package transactions.api.error;
 
-/** The codes of a 400 answer; each name is the {@code code} property of the response. */
 public enum RequestError {
   MALFORMED_REQUEST,
   UNKNOWN_FIELD,

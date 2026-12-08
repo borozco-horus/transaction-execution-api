@@ -7,8 +7,8 @@ import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.type.LogicalType;
 
-// Spec D3: no type coercion. allow-coercion-of-scalars=false (application.properties) covers
-// numbers; text fields need their own coercion config to reject numbers and booleans.
+// allow-coercion-of-scalars=false covers numbers only; text fields need this to reject numbers
+// and booleans.
 @Configuration(proxyBeanMethods = false)
 class RequestJsonConfiguration {
 

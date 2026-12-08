@@ -10,7 +10,6 @@ import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
-/** The column list and the row mapping shared by the command and query adapters. */
 final class TransactionRowMapper {
 
   static final String COLUMNS =

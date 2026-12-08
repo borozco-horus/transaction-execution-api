@@ -54,8 +54,6 @@ public class JdbcTransactionQueryRepository implements TransactionQueryRepositor
         .list();
   }
 
-  // One equality test per filter component that was given; columns and parameter names are
-  // constants, so no client text reaches the SQL string.
   private record Criterion(String column, String parameter, Object value) {
 
     static List<Criterion> presentIn(TransactionFilter filter) {

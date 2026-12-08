@@ -4,13 +4,10 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
-/** Builds the body of every 400 answer from its code and, when there is one, its field. */
 final class BadRequestProblems {
 
   private static final int MAX_FIELD_LENGTH = 64;
 
-  // Spec D21: the fixed detail of a 400 by "code/field", or by "code" alone when the field is any
-  // or absent. Sentences never include the received value, a parser message or a client name.
   private static final String GENERIC_DETAIL = "The request is not valid.";
   private static final String QUERY_STRING_DETAIL =
       "The query string must be valid percent-encoded UTF-8 and every parameter needs a name.";
@@ -78,7 +75,6 @@ final class BadRequestProblems {
     return problem(error, field, detail);
   }
 
-  // Spec D7 and AC 49: no single parameter is to blame, so there is no field.
   static ProblemDetail undecodableQueryString() {
     return problem(RequestError.MALFORMED_REQUEST, null, QUERY_STRING_DETAIL);
   }
@@ -92,7 +88,7 @@ final class BadRequestProblems {
     return problem;
   }
 
-  // Spec D3: a field name comes from the client, so it is cut to 64 code points.
+  // A field name comes from the client, so it is cut.
   private static String truncate(String field) {
     return field.codePointCount(0, field.length()) <= MAX_FIELD_LENGTH
         ? field

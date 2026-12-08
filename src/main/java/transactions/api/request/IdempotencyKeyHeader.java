@@ -11,12 +11,8 @@ final class IdempotencyKeyHeader {
 
   private IdempotencyKeyHeader() {}
 
-  /**
-   * Returns null when the header is absent. Raw field values are read because {@code @RequestHeader
-   * String} joins repeated fields with commas, which would hide a second field and turn it into
-   * part of the key (spec D8).
-   */
   static String parse(HttpHeaders headers) {
+    // @RequestHeader String would join repeated headers with commas and hide a duplicate.
     var values = headers.get(NAME);
     if (values == null) {
       return null;
@@ -31,7 +27,6 @@ final class IdempotencyKeyHeader {
     return key;
   }
 
-  // Spec D8: 0x21 to 0x7E, so no space, control or non-ASCII character.
   private static boolean isPrintableAscii(String key) {
     return key.chars().allMatch(c -> c >= '!' && c <= '~');
   }

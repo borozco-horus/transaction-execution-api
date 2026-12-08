@@ -67,8 +67,6 @@ public class ApiExceptionHandler {
     return badRequest(e.error(), e.field());
   }
 
-  // The body could not be read as a request: report the field when Jackson names one, never the
-  // value or the parser message.
   @ExceptionHandler(HttpMessageNotReadableException.class)
   ResponseEntity<ProblemDetail> unreadable(HttpMessageNotReadableException e) {
     return switch (e.getCause()) {
@@ -80,8 +78,6 @@ public class ApiExceptionHandler {
     };
   }
 
-  // Spec D2 and AC 44: only a failure to reach the database counts as unavailable. The use case
-  // handles database errors after the PENDING insert, so this one happened before any id existed.
   @ExceptionHandler(DataAccessResourceFailureException.class)
   ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
     log.error("Database unavailable: {}", ErrorLogDescription.of(e));
@@ -105,19 +101,13 @@ public class ApiExceptionHandler {
                 "The request body must be application/json."));
   }
 
-  // Spec D7 and AC 49: Tomcat parses parameters lazily, here while the @RequestParam map is bound,
-  // and throws this for any request-format error (bad percent-encoding, too many parameters). No
-  // single parameter is to blame, so there is no field; the message can echo input, so it is
-  // dropped.
+  // Tomcat parses the query string lazily, while @RequestParam is bound. Its message can echo
+  // input.
   @ExceptionHandler(InvalidParameterException.class)
   ResponseEntity<ProblemDetail> undecodableQueryString(InvalidParameterException e) {
     return ResponseEntity.badRequest().body(BadRequestProblems.undecodableQueryString());
   }
 
-  // Spec D10, D18 and AC 44: the exception type, the root cause type, the SQLState and the stack
-  // frames of the root cause are logged. Messages from the database or the driver can echo row
-  // values such as accountId, so no message is kept and the exception is never passed to the
-  // logger.
   @ExceptionHandler(Exception.class)
   ResponseEntity<Object> unexpected(Exception e) {
     // Spring's own errors (404, 405, ...) keep their status, headers and body.

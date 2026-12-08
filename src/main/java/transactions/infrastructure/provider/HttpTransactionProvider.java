@@ -21,7 +21,6 @@ import transactions.domain.Transaction;
 public class HttpTransactionProvider implements TransactionProvider {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
-  // Spec D19: the full backoff before each retry; the wait is random between half of it and it.
   private static final Duration[] BACKOFFS = {Duration.ofMillis(100), Duration.ofMillis(200)};
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -51,7 +50,6 @@ public class HttpTransactionProvider implements TransactionProvider {
             .put("type", pending.type().name())
             .put("amount", pending.amount())
             .put("currency", pending.currency());
-    // A call rejected here was provably not sent and is not recorded by the breaker (spec D14).
     if (!calls.tryAcquire()) {
       return new ProviderOutcome.NotReached();
     }
@@ -62,8 +60,7 @@ public class HttpTransactionProvider implements TransactionProvider {
     }
   }
 
-  // Spec D19: only a call proven not sent is retried. The concurrency slot is held for all the
-  // attempts and waits; every attempt needs its own circuit permission, asked before its wait.
+  // Only a call proven not sent is retried; every attempt needs its own circuit permission.
   private ProviderOutcome attempt(ObjectNode request) {
     var start = System.nanoTime();
     if (!breaker.tryAcquirePermission()) {
@@ -76,7 +73,6 @@ public class HttpTransactionProvider implements TransactionProvider {
     return outcome;
   }
 
-  // A retry must fit in half the response timeout, its full wait and a connect timeout included.
   private boolean mayRetry(ProviderOutcome outcome, int retry, long start) {
     if (!(outcome instanceof ProviderOutcome.NotReached) || retry == BACKOFFS.length) {
       return false;
@@ -89,8 +85,6 @@ public class HttpTransactionProvider implements TransactionProvider {
         <= 0;
   }
 
-  // Returns false when the circuit refuses the next attempt or the wait is interrupted. The wait
-  // is random between half the backoff and the whole of it.
   private boolean waitBeforeRetry(int retry) {
     if (!breaker.tryAcquirePermission()) {
       return false;
@@ -133,10 +127,8 @@ public class HttpTransactionProvider implements TransactionProvider {
     }
   }
 
-  // Spec D6: FAILED only for the causes proven not sent with this client: connection refused
-  // (ClosedChannelException), an unresolvable host and a connect timeout. Anything else is UNKNOWN.
-  // HttpConnectTimeoutException extends HttpTimeoutException, which is also the type of a timeout
-  // after the connection exists, so it is matched by its own type.
+  // HttpConnectTimeoutException is matched by its own type: its parent HttpTimeoutException is also
+  // raised after the connection exists, when the request may have been sent.
   static ProviderOutcome notSentOrUnknown(ResourceAccessException e) {
     if (e.getCause() instanceof HttpConnectTimeoutException) {
       return new ProviderOutcome.NotReached();

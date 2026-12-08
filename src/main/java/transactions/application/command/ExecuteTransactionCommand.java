@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionType;
 
-/** {@code description} and {@code idempotencyKey} are optional: null means absent. */
+// description and idempotencyKey are optional: null means absent.
 public record ExecuteTransactionCommand(
     AccountId accountId,
     TransactionType type,

@@ -7,7 +7,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import transactions.domain.TransactionOrder;
 
-/** SHA-256 over the canonical request fields, encoded as in spec A9. */
 final class RequestHash {
 
   private RequestHash() {}

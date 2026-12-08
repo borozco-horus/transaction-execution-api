@@ -6,11 +6,8 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-/**
- * What an error log line may say about a throwable (spec D10, D18). Messages from the database or
- * the driver can echo row values such as accountId, so no message is kept and the throwable itself
- * is never passed to the logger.
- */
+// Database and driver messages can echo row values such as accountId, so only types, the SQLState
+// and stack frames are logged, never a message or the throwable itself.
 public final class ErrorLogDescription {
 
   private static final int MAX_LOGGED_FRAMES = 50;
@@ -21,7 +18,6 @@ public final class ErrorLogDescription {
     return of(error) + rootCauseFrames(error);
   }
 
-  // Spec D18: types and the SQLState only, never a message or a value.
   static String of(Throwable error) {
     var chain = causeChain(error);
     var sqlState =
@@ -37,7 +33,6 @@ public final class ErrorLogDescription {
             sqlState == null ? "-" : sqlState);
   }
 
-  // Spec D18: class, method and line of each frame, never a message or a frame argument.
   private static String rootCauseFrames(Throwable error) {
     var frames = causeChain(error).getLast().getStackTrace();
     var text = new StringBuilder();

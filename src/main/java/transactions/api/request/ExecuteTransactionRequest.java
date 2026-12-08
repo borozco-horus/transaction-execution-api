@@ -13,14 +13,12 @@ import transactions.domain.TransactionType;
 public record ExecuteTransactionRequest(
     String accountId, String type, BigDecimal amount, String currency, String description) {
 
-  // Column length of V1, counted in code points as PostgreSQL VARCHAR does.
   public static final int MAX_DESCRIPTION_LENGTH = 255;
 
-  // Spec D3: enum values match exactly; Jackson's enum reader would trim them first.
+  // Names must match exactly; Jackson's enum reader would trim the value first.
   private static final Set<String> TYPE_NAMES =
       Arrays.stream(TransactionType.values()).map(Enum::name).collect(Collectors.toSet());
 
-  /** A request whose fields passed the shape checks; the only way to a command. */
   record Valid(
       AccountId accountId,
       TransactionType type,
@@ -34,8 +32,6 @@ public record ExecuteTransactionRequest(
     }
   }
 
-  // Spec A3 and D3: required fields are checked here, in this order, before any business rule.
-  // The domain owns the accountId rules (spec D13).
   Valid validated() {
     var validAccountId = new AccountId(required(accountId, "accountId"));
     var validType = transactionType(required(type, "type"));
@@ -75,7 +71,6 @@ public record ExecuteTransactionRequest(
     }
   }
 
-  // Spec D3 and AC 39: PostgreSQL text cannot store U+0000.
   private static void requireNoNul(String value, String field) {
     if (value.indexOf('\u0000') >= 0) {
       throw InvalidRequestException.of(RequestError.INVALID_FIELD_VALUE, field);

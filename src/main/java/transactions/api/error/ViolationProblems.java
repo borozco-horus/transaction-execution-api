@@ -7,11 +7,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import transactions.domain.TransactionViolation;
 
-/**
- * The answer to each domain violation, one row per violation. Spec D3: 422 only for the business
- * rules R5 to R7; scale and range are request errors. Spec D13: the accountId violations keep the
- * codes of the JSON-shape checks.
- */
 public final class ViolationProblems {
 
   private static final Map<TransactionViolation, Supplier<ProblemDetail>> PROBLEMS =
@@ -41,7 +36,7 @@ public final class ViolationProblems {
         TransactionViolation.UNSUPPORTED_CURRENCY,
         HttpStatus.UNPROCESSABLE_CONTENT,
         "Only MXN is accepted.");
-    // A violation added to the domain without a row here stops the application at start-up.
+    // A violation without a row stops the application at start-up.
     for (var violation : TransactionViolation.values()) {
       if (!PROBLEMS.containsKey(violation)) {
         throw new IllegalStateException("No problem defined for " + violation);

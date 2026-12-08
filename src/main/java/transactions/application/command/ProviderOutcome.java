@@ -10,7 +10,6 @@ public sealed interface ProviderOutcome {
 
   record Rejected(String code, String message) implements ProviderOutcome {}
 
-  // cause is http-<status> or an exception class name, never a body or a message (spec D10).
   record Unknown(String cause) implements ProviderOutcome {}
 
   record NotReached() implements ProviderOutcome {}

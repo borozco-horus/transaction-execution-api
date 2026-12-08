@@ -11,7 +11,6 @@ public class InvalidRequestException extends RuntimeException {
     this.field = field;
   }
 
-  /** An error of the request as a whole, with no field to blame. */
   public static InvalidRequestException of(RequestError error) {
     return new InvalidRequestException(error, null);
   }
@@ -28,7 +27,6 @@ public class InvalidRequestException extends RuntimeException {
     return error.name();
   }
 
-  /** Null when the error is of the request as a whole. */
   public String field() {
     return field;
   }

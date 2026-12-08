@@ -37,7 +37,6 @@ class TransactionCommandController {
         .body(TransactionResponse.from(transaction));
   }
 
-  // Spec D2. FAILED has no success status: it is answered as an error with the transaction id.
   private static HttpStatus successStatus(Transaction transaction) {
     return switch (transaction.status()) {
       case EXECUTED, REJECTED -> HttpStatus.CREATED;
