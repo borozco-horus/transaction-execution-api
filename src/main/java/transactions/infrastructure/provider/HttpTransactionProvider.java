@@ -2,15 +2,12 @@ package transactions.infrastructure.provider;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
-import java.math.RoundingMode;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -29,16 +26,12 @@ import tools.jackson.databind.node.ObjectNode;
 import transactions.application.command.ProviderOutcome;
 import transactions.application.command.TransactionProvider;
 import transactions.domain.Transaction;
-import transactions.domain.TransactionOrder;
 
 public class HttpTransactionProvider implements TransactionProvider {
 
   private static final String EXECUTE_PATH = "/provider/v1/execute";
   // Spec D19: the full backoff before each retry; the wait is random between half of it and it.
   private static final Duration[] BACKOFFS = {Duration.ofMillis(100), Duration.ofMillis(200)};
-  private static final int MAX_TRANSACTION_ID_LENGTH = 128;
-  private static final int MAX_CODE_CODE_POINTS = 64;
-  private static final int MAX_MESSAGE_CODE_POINTS = 512;
 
   // Floats are read as BigDecimal so a balance never passes through double.
   private static final JsonMapper JSON =
@@ -209,88 +202,21 @@ public class HttpTransactionProvider implements TransactionProvider {
             return new Answer(new ProviderOutcome.Unknown(e.getCause().getClass().getName()), true);
           } catch (JacksonException e) {
             return new Answer(
-                unknownHttp(response.getStatusCode().value()),
+                ProviderResponseParser.unknownHttp(response.getStatusCode().value()),
                 response.getStatusCode().is5xxServerError());
           }
           if (response.getStatusCode().isError()) {
-            var outcome = rejected(body, response.getStatusCode().value());
+            var outcome = ProviderResponseParser.rejected(body, response.getStatusCode().value());
             return new Answer(
                 outcome,
                 response.getStatusCode().is5xxServerError()
                     && !(outcome instanceof ProviderOutcome.Rejected));
           }
           if (response.getStatusCode().value() != 200) {
-            return new Answer(unknownHttp(response.getStatusCode().value()), false);
+            return new Answer(
+                ProviderResponseParser.unknownHttp(response.getStatusCode().value()), false);
           }
-          return new Answer(approved(body), false);
+          return new Answer(ProviderResponseParser.approved(body), false);
         });
-  }
-
-  // Spec D6: anything short of a valid APPROVED is UNKNOWN. The balance is never rounded.
-  private static ProviderOutcome approved(JsonNode body) {
-    var transactionId = body.path("transactionId");
-    var balance = body.path("balance");
-    var executedAt = body.path("executedAt");
-    if (!"APPROVED".equals(body.path("status").stringValue(null))
-        || !transactionId.isString()
-        || transactionId.stringValue().isBlank()
-        || transactionId.stringValue().codePointCount(0, transactionId.stringValue().length())
-            > MAX_TRANSACTION_ID_LENGTH
-        || transactionId.stringValue().contains("\u0000")
-        || !balance.isNumber()
-        || !executedAt.isString()) {
-      return unknownHttp(200);
-    }
-    var amount = balance.decimalValue();
-    if (amount.stripTrailingZeros().scale() > TransactionOrder.MONEY_SCALE
-        || amount.abs().compareTo(TransactionOrder.NUMERIC_19_2_MAXIMUM) > 0) {
-      return unknownHttp(200);
-    }
-    Instant instant;
-    try {
-      instant = Instant.parse(executedAt.stringValue());
-    } catch (DateTimeParseException e) {
-      return unknownHttp(200);
-    }
-    return new ProviderOutcome.Approved(
-        transactionId.stringValue(),
-        amount.setScale(TransactionOrder.MONEY_SCALE, RoundingMode.UNNECESSARY),
-        instant);
-  }
-
-  // Spec D6: NUL is removed first, then the code must be non-blank, then both are cut by code
-  // points so a surrogate pair is never split.
-  private static ProviderOutcome rejected(JsonNode body, int status) {
-    var code = body.path("code");
-    var message = body.path("message");
-    if (!"REJECTED".equals(body.path("status").stringValue(null))
-        || !code.isString()
-        || !(message.isMissingNode() || message.isNull() || message.isString())) {
-      return unknownHttp(status);
-    }
-    var cleanCode = withoutNul(code.stringValue());
-    if (cleanCode.isBlank()) {
-      return unknownHttp(status);
-    }
-    var cleanMessage = message.isString() ? withoutNul(message.stringValue()) : null;
-    return new ProviderOutcome.Rejected(
-        truncate(cleanCode, MAX_CODE_CODE_POINTS),
-        cleanMessage == null ? null : truncate(cleanMessage, MAX_MESSAGE_CODE_POINTS));
-  }
-
-  // The cause type names only the status: nothing from the body reaches the log (spec D10).
-  private static ProviderOutcome unknownHttp(int status) {
-    return new ProviderOutcome.Unknown("http-" + status);
-  }
-
-  private static String withoutNul(String value) {
-    return value.replace("\u0000", "");
-  }
-
-  private static String truncate(String value, int maxCodePoints) {
-    if (value.codePointCount(0, value.length()) <= maxCodePoints) {
-      return value;
-    }
-    return value.substring(0, value.offsetByCodePoints(0, maxCodePoints));
   }
 }
