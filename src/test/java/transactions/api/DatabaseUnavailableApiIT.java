@@ -124,7 +124,7 @@ class DatabaseUnavailableApiIT {
         });
   }
 
-  // Spec D18 and AC 64: the id is on the logging event, and the configured pattern prints it.
+  // The id is on the logging event, and the configured pattern prints it.
   @Test
   void aLogLineWrittenDuringTheRequestCarriesTheRequestId(CapturedOutput output) throws Exception {
     var request =

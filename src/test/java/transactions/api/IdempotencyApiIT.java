@@ -382,7 +382,7 @@ class IdempotencyApiIT {
     assertOneProviderCallAndOneRow();
   }
 
-  // Spec AC 23. The provider delay keeps the winner inside its call while the others arrive, so
+  // The provider delay keeps the winner inside its call while the others arrive, so
   // they read either the PENDING row or, once the winner is done, the final one.
   @Test
   void tenSimultaneousRequestsWithTheSameKeyCreateOneTransaction() throws Exception {
@@ -437,7 +437,7 @@ class IdempotencyApiIT {
         .isEqualTo(KEY);
   }
 
-  // Spec AC 70. The row and its hash come from a real request; only the FAILED status is forced
+  // The row and its hash come from a real request; only the FAILED status is forced
   // with SQL, because this class has no unreachable provider.
   @Test
   void tenSimultaneousRepeatsOfAFailedTransactionReattemptItOnce() throws Exception {
@@ -487,7 +487,7 @@ class IdempotencyApiIT {
         .isEqualTo("EXECUTED");
   }
 
-  // Spec AC 24: the provider answer is held for 3 s (below the 5 s response timeout) while the
+  // The provider answer is held for 3 s (below the 5 s response timeout) while the
   // repeat is sent, as soon as the provider has received the first request.
   @Test
   void aRepeatWhileTheOriginalIsInTheProviderCallReturns202PendingOverHttp() throws Exception {
@@ -542,7 +542,7 @@ class IdempotencyApiIT {
     }
   }
 
-  // Spec D3 and D8: the request is fully validated before the key is looked up, so a stored key
+  // The request is fully validated before the key is looked up, so a stored key
   // never turns an invalid request into a 409.
   @Test
   void anInvalidRequestWithAStoredKeyIsReportedForItsOwnError() throws Exception {
@@ -575,7 +575,7 @@ class IdempotencyApiIT {
     assertThat(stored).isEqualTo("EXECUTED 1500.00");
   }
 
-  // Spec D8: keys are compared exactly, so keys that differ only in case are different keys.
+  // Keys are compared exactly, so keys that differ only in case are different keys.
   @Test
   void keysThatDifferOnlyInCaseAreDifferentKeys() throws Exception {
     stubApproved();

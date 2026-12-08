@@ -43,7 +43,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
-import transactions.application.ProviderOutcome;
+import transactions.application.command.ProviderOutcome;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
@@ -64,7 +64,7 @@ class HttpTransactionProviderIT {
   void startProvider() {
     wireMock.start();
     provider =
-        new HttpTransactionProvider(
+        provider(
             new ProviderProperties(
                 URI.create(wireMock.baseUrl()),
                 Duration.ofSeconds(2),
@@ -148,7 +148,6 @@ class HttpTransactionProviderIT {
         .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", "Balance too low"));
   }
 
-  // Spec A8 and AC 17.
   @Test
   void approvedResponseWithExtraRootAndNestedFieldsIsApproved() {
     stubResponse(
@@ -454,7 +453,7 @@ class HttpTransactionProviderIT {
     }
   }
 
-  // Spec D10, AC 71: the cause type of an answer is http- and its status, nothing of the body.
+  // The cause type of an answer is http- and its status, nothing of the body.
   @Test
   void errorResponseWithoutAValidBodyCarriesTheStatusAsTheCause() {
     wireMock.stubFor(
@@ -536,7 +535,7 @@ class HttpTransactionProviderIT {
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
   }
 
-  // Spec D10, AC 71: the cause type of an I/O failure is the class name of the exception.
+  // The cause type of an I/O failure is the class name of the exception.
   @Test
   @Timeout(10)
   void responseTimeoutCarriesTheTimeoutExceptionClassAsTheCause() {
@@ -605,9 +604,8 @@ class HttpTransactionProviderIT {
                         approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))
                     .withFixedDelay(300)));
     var baseUrl = URI.create(wireMock.baseUrl());
-    var impatient =
-        new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(100)));
-    var patient = new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(1500)));
+    var impatient = provider(providerProperties(baseUrl, Duration.ofMillis(100)));
+    var patient = provider(providerProperties(baseUrl, Duration.ofMillis(1500)));
 
     assertThat(impatient.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(patient.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
@@ -669,7 +667,7 @@ class HttpTransactionProviderIT {
       }
       assertThat(full).as("accept queue is full").isTrue();
       var provider =
-          new HttpTransactionProvider(
+          provider(
               new ProviderProperties(
                   URI.create("http://" + address.getHostAddress() + ":" + server.getLocalPort()),
                   Duration.ofMillis(300),
@@ -692,20 +690,27 @@ class HttpTransactionProviderIT {
     void during(int waitNumber) throws InterruptedException;
   }
 
-  private static final class RecordingProvider extends HttpTransactionProvider {
+  private static final class RecordingProvider {
     private final List<Duration> waits = new ArrayList<>();
-    private final Pause pause;
+    private final HttpTransactionProvider provider;
 
     RecordingProvider(ProviderProperties properties, Pause pause) {
-      super(properties);
-      this.pause = pause;
+      this.provider =
+          ProviderConfiguration.provider(
+              properties,
+              wait -> {
+                waits.add(wait);
+                pause.during(waits.size());
+              });
     }
 
-    @Override
-    void pause(Duration wait) throws InterruptedException {
-      waits.add(wait);
-      pause.during(waits.size());
+    ProviderOutcome execute(Transaction pending) {
+      return provider.execute(pending);
     }
+  }
+
+  private static HttpTransactionProvider provider(ProviderProperties properties) {
+    return ProviderConfiguration.provider(properties, Thread::sleep);
   }
 
   private static int freePort() throws IOException {
@@ -729,7 +734,6 @@ class HttpTransactionProviderIT {
   private static final ProviderProperties.CircuitBreaker ROOMY_BREAKER =
       new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3);
 
-  // Spec D19, AC 67.
   @Test
   @Timeout(20)
   void refusedTwiceThenApprovedIsApprovedAfterTwoJitteredWaitsAndOneRequest() throws IOException {
@@ -853,7 +857,7 @@ class HttpTransactionProviderIT {
   }
 
   private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
-    return new HttpTransactionProvider(
+    return provider(
         new ProviderProperties(
             baseUrl,
             Duration.ofMillis(500),
@@ -874,7 +878,6 @@ class HttpTransactionProviderIT {
         .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", null));
   }
 
-  // Spec D14, AC 55.
   @Test
   @Timeout(20)
   void callOverTheConcurrencyLimitIsNotReachedWithoutBeingSent() throws Exception {
@@ -893,7 +896,6 @@ class HttpTransactionProviderIT {
     assertThat(executeRequests()).isEqualTo(2);
   }
 
-  // Spec D14, AC 57.
   @Test
   @Timeout(20)
   void failedCallsOpenTheCircuitAndSuccessAfterTheWaitClosesIt() {
@@ -926,7 +928,7 @@ class HttpTransactionProviderIT {
             "Provider circuit breaker changed from HALF_OPEN to CLOSED");
   }
 
-  // Spec D14, AC 58: the provider answered, so these are not failures.
+  // The provider answered, so these are not failures.
   @Test
   void answersFromAWorkingProviderNeverOpenTheCircuit() {
     var breaker = providerWith(50, new ProviderProperties.CircuitBreaker(2, 2, 50, OPEN, 1));
@@ -952,7 +954,7 @@ class HttpTransactionProviderIT {
     assertThat(executeRequests()).isEqualTo(17);
   }
 
-  // Spec D14: a body cut short by the closed connection is an I/O failure of the call, so it counts
+  // A body cut short by the closed connection is an I/O failure of the call, so it counts
   // for the breaker although the 200 status line arrived. The outcome stays UNKNOWN (D6). WireMock
   // cannot send fewer bytes than its Content-Length, so a plain socket plays the provider.
   @Test
@@ -979,7 +981,7 @@ class HttpTransactionProviderIT {
                 }
               });
       var breaker =
-          new HttpTransactionProvider(
+          provider(
               new ProviderProperties(
                   URI.create("http://localhost:" + server.getLocalPort()),
                   Duration.ofSeconds(2),
@@ -1011,7 +1013,7 @@ class HttpTransactionProviderIT {
 
   private HttpTransactionProvider providerWith(
       int maxConcurrentCalls, ProviderProperties.CircuitBreaker circuitBreaker) {
-    return new HttpTransactionProvider(
+    return provider(
         new ProviderProperties(
             URI.create(wireMock.baseUrl()),
             Duration.ofSeconds(2),

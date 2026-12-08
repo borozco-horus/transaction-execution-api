@@ -42,7 +42,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionRepository;
+import transactions.api.request.ExecuteTransactionRequest;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
@@ -74,11 +75,11 @@ class ExecuteTransactionApiIT {
 
   private final int port;
   private final JdbcClient jdbc;
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
 
   @Autowired
   ExecuteTransactionApiIT(
-      @LocalServerPort int port, JdbcClient jdbc, TransactionRepository repository) {
+      @LocalServerPort int port, JdbcClient jdbc, TransactionCommandRepository repository) {
     this.port = port;
     this.jdbc = jdbc;
     this.repository = repository;
@@ -651,7 +652,7 @@ class ExecuteTransactionApiIT {
     }
   }
 
-  // Spec D10 and AC 27: a failed final save leaves the row PENDING and the answer is 202 PENDING.
+  // A failed final save leaves the row PENDING and the answer is 202 PENDING.
   // The trigger's message carries the accountId, so it must not reach the log.
   @Test
   void failedFinalSaveReturns202PendingAndLogsWithoutRowValues() throws Exception {
@@ -830,7 +831,7 @@ class ExecuteTransactionApiIT {
         """);
   }
 
-  // Spec A5 and AC 36: from the HTTP request to the raw body the provider receives.
+  // From the HTTP request to the raw body the provider receives.
   @ParameterizedTest(name = "{0} -> {1}")
   @CsvSource({
     "10.000, 10.00",
@@ -851,7 +852,7 @@ class ExecuteTransactionApiIT {
         .doesNotContainIgnoringCase("e+");
   }
 
-  // Spec A8 and AC 17: unknown provider fields, at the root or nested, are ignored.
+  // Unknown provider fields, at the root or nested, are ignored.
   @Test
   void approvedProviderResponseWithExtraFieldsIsExecuted() throws Exception {
     stubProvider(

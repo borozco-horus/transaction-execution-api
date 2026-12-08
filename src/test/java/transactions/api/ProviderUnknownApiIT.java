@@ -32,7 +32,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 
-// Spec AC 13 and AC 40 over HTTP: a provider answer that is too slow or a redirect is UNKNOWN.
+// A provider answer that is too slow or a redirect is UNKNOWN.
 // The delay is far above the response timeout so a slow test machine cannot let the answer in.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)

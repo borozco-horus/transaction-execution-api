@@ -4,13 +4,12 @@ import java.util.Objects;
 
 public record AccountId(String value) {
 
-  // Column length of V1, counted in code points as PostgreSQL VARCHAR does.
+  // Counted in code points, as PostgreSQL VARCHAR does.
   public static final int MAX_LENGTH = 64;
 
-  // Spec D3 and D13: PostgreSQL text cannot store U+0000, which is checked before blankness. The
-  // value is kept as received, with no trimming.
   public AccountId {
     Objects.requireNonNull(value, "value");
+    // PostgreSQL text cannot store NUL. The value is never trimmed.
     if (value.indexOf('\u0000') >= 0) {
       throw new TransactionViolationException(TransactionViolation.INVALID_ACCOUNT_ID);
     }
