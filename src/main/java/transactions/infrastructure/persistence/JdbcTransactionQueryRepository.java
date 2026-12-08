@@ -22,10 +22,7 @@ public class JdbcTransactionQueryRepository implements TransactionQueryRepositor
 
   @Override
   public Optional<Transaction> findById(UUID id) {
-    return jdbc.sql("SELECT " + TransactionRowMapper.COLUMNS + " FROM transactions WHERE id = :id")
-        .param("id", id)
-        .query(TransactionRowMapper::mapRow)
-        .optional();
+    return TransactionTable.findById(jdbc, id);
   }
 
   @Override
@@ -34,16 +31,13 @@ public class JdbcTransactionQueryRepository implements TransactionQueryRepositor
     var where =
         criteria.isEmpty()
             ? ""
-            : "WHERE "
-                + criteria.stream().map(Criterion::predicate).collect(Collectors.joining(" AND "))
-                + " ";
+            : " WHERE "
+                + criteria.stream().map(Criterion::predicate).collect(Collectors.joining(" AND "));
     var statement =
         jdbc.sql(
-            "SELECT "
-                + TransactionRowMapper.COLUMNS
-                + " FROM transactions "
+            TransactionTable.SELECT
                 + where
-                + "ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset");
+                + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset");
     for (var criterion : criteria) {
       statement = statement.param(criterion.parameter(), criterion.value());
     }
