@@ -1,14 +1,12 @@
 package transactions.api;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import transactions.api.error.TransactionNotFoundException;
 import transactions.api.request.ListTransactionsParameters;
 import transactions.api.request.TransactionIdPath;
 import transactions.api.response.TransactionPageResponse;
@@ -39,18 +37,10 @@ class TransactionQueryController {
   }
 
   @GetMapping("/{id}")
-  ResponseEntity<Object> get(@PathVariable String id) {
+  TransactionResponse get(@PathVariable String id) {
     return getTransactionByIdHandler
         .handle(new GetTransactionByIdQuery(TransactionIdPath.parse(id)))
-        .<ResponseEntity<Object>>map(found -> ResponseEntity.ok(TransactionResponse.from(found)))
-        .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(transactionNotFound()));
-  }
-
-  private static ProblemDetail transactionNotFound() {
-    var problem =
-        ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "The transaction was not found.");
-    problem.setTitle("Transaction not found");
-    problem.setProperty("code", "TRANSACTION_NOT_FOUND");
-    return problem;
+        .map(TransactionResponse::from)
+        .orElseThrow(TransactionNotFoundException::new);
   }
 }

@@ -104,20 +104,32 @@ public class ApiExceptionHandler {
       return badRequest(codeFor(e.violation()), "accountId");
     }
     var status = statusFor(e.violation());
-    var problem = ProblemDetail.forStatusAndDetail(status, detailFor(e.violation()));
-    problem.setTitle("Invalid transaction");
-    problem.setProperty("code", codeFor(e.violation()));
-    return ResponseEntity.status(status).body(problem);
+    return ResponseEntity.status(status)
+        .body(
+            ProblemDetails.of(
+                status, "Invalid transaction", codeFor(e.violation()), detailFor(e.violation())));
   }
 
   @ExceptionHandler(IdempotencyKeyReusedException.class)
   ResponseEntity<ProblemDetail> idempotencyKeyReused(IdempotencyKeyReusedException e) {
-    var problem =
-        ProblemDetail.forStatusAndDetail(
-            HttpStatus.CONFLICT, "The Idempotency-Key was already used with a different request.");
-    problem.setTitle("Idempotency key reused");
-    problem.setProperty("code", "IDEMPOTENCY_KEY_REUSED");
-    return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(
+            ProblemDetails.of(
+                HttpStatus.CONFLICT,
+                "Idempotency key reused",
+                "IDEMPOTENCY_KEY_REUSED",
+                "The Idempotency-Key was already used with a different request."));
+  }
+
+  @ExceptionHandler(TransactionNotFoundException.class)
+  ResponseEntity<ProblemDetail> transactionNotFound(TransactionNotFoundException e) {
+    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        .body(
+            ProblemDetails.of(
+                HttpStatus.NOT_FOUND,
+                "Transaction not found",
+                "TRANSACTION_NOT_FOUND",
+                "The transaction was not found."));
   }
 
   @ExceptionHandler(InvalidRequestException.class)
@@ -143,22 +155,24 @@ public class ApiExceptionHandler {
   @ExceptionHandler(DataAccessResourceFailureException.class)
   ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
     log.error("Database unavailable: {}", describe(e));
-    var problem =
-        ProblemDetail.forStatusAndDetail(
-            HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable.");
-    problem.setTitle("Service unavailable");
-    problem.setProperty("code", "SERVICE_UNAVAILABLE");
-    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem);
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+        .body(
+            ProblemDetails.of(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Service unavailable",
+                "SERVICE_UNAVAILABLE",
+                "The service is temporarily unavailable."));
   }
 
   @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
   ResponseEntity<ProblemDetail> unsupportedMediaType(HttpMediaTypeNotSupportedException e) {
-    var problem =
-        ProblemDetail.forStatusAndDetail(
-            HttpStatus.UNSUPPORTED_MEDIA_TYPE, "The request body must be application/json.");
-    problem.setTitle("Unsupported media type");
-    problem.setProperty("code", "UNSUPPORTED_MEDIA_TYPE");
-    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(problem);
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+        .body(
+            ProblemDetails.of(
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Unsupported media type",
+                "UNSUPPORTED_MEDIA_TYPE",
+                "The request body must be application/json."));
   }
 
   // Spec D7 and AC 49: Tomcat parses parameters lazily, here while the @RequestParam map is bound,
@@ -183,12 +197,13 @@ public class ApiExceptionHandler {
           .body(spring.getBody());
     }
     log.error("Unexpected error: {}{}", describe(e), rootCauseFrames(e));
-    var problem =
-        ProblemDetail.forStatusAndDetail(
-            HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
-    problem.setTitle("Internal error");
-    problem.setProperty("code", "INTERNAL_ERROR");
-    return ResponseEntity.internalServerError().body(problem);
+    return ResponseEntity.internalServerError()
+        .body(
+            ProblemDetails.of(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Internal error",
+                "INTERNAL_ERROR",
+                "An unexpected error occurred."));
   }
 
   // Spec D18: types and the SQLState only, never a message or a value.
@@ -244,9 +259,7 @@ public class ApiExceptionHandler {
 
   private static ResponseEntity<ProblemDetail> badRequest(
       String code, String field, String detail) {
-    var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
-    problem.setTitle("Invalid request");
-    problem.setProperty("code", code);
+    var problem = ProblemDetails.of(HttpStatus.BAD_REQUEST, "Invalid request", code, detail);
     if (field != null) {
       problem.setProperty("field", truncate(field));
     }

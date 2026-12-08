@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.api.error.InvalidRequestException;
+import transactions.api.error.ProblemDetails;
 import transactions.api.request.ExecuteTransactionRequest;
 import transactions.api.request.IdempotencyKeyHeader;
 import transactions.api.response.TransactionResponse;
@@ -50,10 +51,11 @@ class TransactionCommandController {
 
   private static ProblemDetail providerNotReached(Transaction transaction, HttpStatus status) {
     var problem =
-        ProblemDetail.forStatusAndDetail(
-            status, "The provider was not reached; the transaction was not executed.");
-    problem.setTitle("Provider not reached");
-    problem.setProperty("code", "PROVIDER_NOT_REACHED");
+        ProblemDetails.of(
+            status,
+            "Provider not reached",
+            "PROVIDER_NOT_REACHED",
+            "The provider was not reached; the transaction was not executed.");
     problem.setProperty("transactionId", transaction.id());
     return problem;
   }
