@@ -24,6 +24,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.bind.annotation.RestController;
 import transactions.api.error.ApiExceptionHandler;
+import transactions.api.error.ErrorLogDescription;
 import transactions.application.command.TransactionProvider;
 
 // A rule may match no classes only while the imported production code gives it nothing to check.
@@ -42,6 +43,7 @@ class ArchitectureTest {
   private static final String PROVIDER = "transactions.infrastructure.provider..";
   private static final String MAIN_CLASS = TransactionExecutionApiApplication.class.getName();
   private static final String EXCEPTION_HANDLER = ApiExceptionHandler.class.getName();
+  private static final String ERROR_LOG_DESCRIPTION = ErrorLogDescription.class.getName();
   private static final String SPRING_TRANSACTIONAL =
       "org.springframework.transaction.annotation.Transactional";
   private static final String JAKARTA_TRANSACTIONAL = "jakarta.transaction.Transactional";
@@ -163,7 +165,7 @@ class ArchitectureTest {
             .that()
             .resideOutsideOfPackage(PERSISTENCE)
             .and()
-            .doNotHaveFullyQualifiedName(EXCEPTION_HANDLER)
+            .doNotHaveFullyQualifiedName(ERROR_LOG_DESCRIPTION)
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("java.sql..", "org.springframework.jdbc.."),
@@ -171,18 +173,18 @@ class ArchitectureTest {
         classes);
   }
 
-  // Spec D18: the handler reads the SQLState for the error log, and nothing else from JDBC.
+  // Spec D18: the error log description reads the SQLState, and nothing else from JDBC.
   @ArchTest
-  static void theExceptionHandlerUsesOnlySqlException(JavaClasses classes) {
+  static void theErrorLogDescriptionUsesOnlySqlException(JavaClasses classes) {
     check(
         noClasses()
             .that()
-            .haveFullyQualifiedName(EXCEPTION_HANDLER)
+            .haveFullyQualifiedName(ERROR_LOG_DESCRIPTION)
             .should()
             .dependOnClassesThat(
                 resideInAnyPackage("java.sql..", "org.springframework.jdbc..")
                     .and(not(equivalentTo(SQLException.class)))),
-        classes.stream().noneMatch(javaClass -> javaClass.getName().equals(EXCEPTION_HANDLER)),
+        classes.stream().noneMatch(javaClass -> javaClass.getName().equals(ERROR_LOG_DESCRIPTION)),
         classes);
   }
 

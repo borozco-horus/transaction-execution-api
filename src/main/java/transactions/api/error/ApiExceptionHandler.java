@@ -1,10 +1,5 @@
 package transactions.api.error;
 
-import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.List;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +21,6 @@ import transactions.domain.TransactionViolationException;
 public class ApiExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
-  private static final int MAX_LOGGED_FRAMES = 50;
 
   @ExceptionHandler(TransactionViolationException.class)
   ResponseEntity<ProblemDetail> violation(TransactionViolationException e) {
@@ -78,7 +72,7 @@ public class ApiExceptionHandler {
   // handles database errors after the PENDING insert, so this one happened before any id existed.
   @ExceptionHandler(DataAccessResourceFailureException.class)
   ResponseEntity<ProblemDetail> databaseUnavailable(DataAccessResourceFailureException e) {
-    log.error("Database unavailable: {}", describe(e));
+    log.error("Database unavailable: {}", ErrorLogDescription.of(e));
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
         .body(
             ProblemDetails.of(
@@ -120,7 +114,7 @@ public class ApiExceptionHandler {
           .headers(spring.getHeaders())
           .body(spring.getBody());
     }
-    log.error("Unexpected error: {}{}", describe(e), rootCauseFrames(e));
+    log.error("Unexpected error: {}", ErrorLogDescription.withRootCauseFrames(e));
     return ResponseEntity.internalServerError()
         .body(
             ProblemDetails.of(
@@ -128,45 +122,6 @@ public class ApiExceptionHandler {
                 "Internal error",
                 "INTERNAL_ERROR",
                 "An unexpected error occurred."));
-  }
-
-  // Spec D18: types and the SQLState only, never a message or a value.
-  private static String describe(Throwable error) {
-    var chain = causeChain(error);
-    var sqlState =
-        chain.stream()
-            .filter(SQLException.class::isInstance)
-            .map(cause -> ((SQLException) cause).getSQLState())
-            .findFirst()
-            .orElse(null);
-    return "errorType=%s, rootCauseType=%s, sqlState=%s"
-        .formatted(
-            error.getClass().getName(),
-            chain.getLast().getClass().getName(),
-            sqlState == null ? "-" : sqlState);
-  }
-
-  // Spec D18: class, method and line of each frame, never a message or a frame argument.
-  private static String rootCauseFrames(Throwable error) {
-    var frames = causeChain(error).getLast().getStackTrace();
-    var text = new StringBuilder();
-    for (var i = 0; i < Math.min(frames.length, MAX_LOGGED_FRAMES); i++) {
-      text.append(
-          "\nat %s.%s:%d"
-              .formatted(
-                  frames[i].getClassName(), frames[i].getMethodName(), frames[i].getLineNumber()));
-    }
-    return text.toString();
-  }
-
-  // A cause cycle ends the chain at the first repeated throwable.
-  private static List<Throwable> causeChain(Throwable error) {
-    var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
-    var chain = new ArrayList<Throwable>();
-    for (var cause = error; cause != null && seen.add(cause); cause = cause.getCause()) {
-      chain.add(cause);
-    }
-    return chain;
   }
 
   private static String fieldOf(DatabindException e) {
