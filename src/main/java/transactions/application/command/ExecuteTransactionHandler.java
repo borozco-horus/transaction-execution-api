@@ -31,8 +31,23 @@ public class ExecuteTransactionHandler {
   }
 
   public Transaction handle(ExecuteTransactionCommand command) {
+    return switch (admit(command)) {
+      case Admission.Execute execute -> complete(execute.pending());
+      case Admission.Replay replay -> replay.stored();
+    };
+  }
+
+  // What follows once the row of a command is settled: a provider call for a PENDING row this
+  // request owns, or the answer from a row another request already stored.
+  private sealed interface Admission {
+    record Execute(Transaction pending) implements Admission {}
+
+    record Replay(Transaction stored) implements Admission {}
+  }
+
+  private Admission admit(ExecuteTransactionCommand command) {
     var order = new TransactionOrder(command.type(), command.amount(), command.currency());
-    Transaction pending =
+    var pending =
         Transaction.pending(
             UUID.randomUUID(),
             command.accountId(),
@@ -41,37 +56,29 @@ public class ExecuteTransactionHandler {
             toMicros(clock.instant()));
     if (command.idempotencyKey() == null) {
       repository.insert(pending);
-    } else {
-      var requestHash = RequestHash.of(command.accountId().value(), order, command.description());
-      if (!repository.insertIfKeyAbsent(pending, command.idempotencyKey(), requestHash)) {
-        var stored = storedForKey(command.idempotencyKey(), requestHash);
-        if (stored.status() != TransactionStatus.FAILED) {
-          return stored;
-        }
-        // Spec D20: one conditional update decides which replay re-attempts the transaction.
-        if (!repository.markPendingIfFailed(stored.id())) {
-          return repository.findById(stored.id()).orElseThrow();
-        }
-        pending = stored.pendingAgain();
-      }
+      return new Admission.Execute(pending);
     }
-    return callAndStore(pending);
+    var requestHash = RequestHash.of(command.accountId().value(), order, command.description());
+    if (repository.insertIfKeyAbsent(pending, command.idempotencyKey(), requestHash)) {
+      return new Admission.Execute(pending);
+    }
+    return replay(storedForKey(command.idempotencyKey(), requestHash));
   }
 
-  private Transaction callAndStore(Transaction pending) {
-    var completed =
-        switch (callProvider(pending)) {
-          case ProviderOutcome.Approved approved ->
-              pending.executed(
-                  approved.transactionId(), approved.balance(), toMicros(approved.executedAt()));
-          case ProviderOutcome.Rejected rejected ->
-              pending.rejected(rejected.code(), rejected.message());
-          case ProviderOutcome.Unknown unknown -> {
-            log.warn("Provider outcome UNKNOWN: id={}, cause={}", pending.id(), unknown.cause());
-            yield pending.unknown();
-          }
-          case ProviderOutcome.NotReached notReached -> pending.failed();
-        };
+  // Spec D20: only a FAILED transaction is re-attempted, and one conditional update decides which
+  // replay does it. The loser answers from the row as it is now.
+  private Admission replay(Transaction stored) {
+    if (stored.status() != TransactionStatus.FAILED) {
+      return new Admission.Replay(stored);
+    }
+    if (repository.markPendingIfFailed(stored.id())) {
+      return new Admission.Execute(stored.pendingAgain());
+    }
+    return new Admission.Replay(repository.findById(stored.id()).orElseThrow());
+  }
+
+  private Transaction complete(Transaction pending) {
+    var completed = completedWith(pending, callProvider(pending));
     boolean updated;
     try {
       updated = repository.updateIfPending(completed);
@@ -85,10 +92,22 @@ public class ExecuteTransactionHandler {
           e.getClass().getName());
       return pending;
     }
-    if (updated) {
-      return completed;
-    }
-    return persistedAfterMissedUpdate(pending, completed);
+    return updated ? completed : persistedAfterMissedUpdate(pending, completed);
+  }
+
+  private Transaction completedWith(Transaction pending, ProviderOutcome outcome) {
+    return switch (outcome) {
+      case ProviderOutcome.Approved approved ->
+          pending.executed(
+              approved.transactionId(), approved.balance(), toMicros(approved.executedAt()));
+      case ProviderOutcome.Rejected rejected ->
+          pending.rejected(rejected.code(), rejected.message());
+      case ProviderOutcome.Unknown unknown -> {
+        log.warn("Provider outcome UNKNOWN: id={}, cause={}", pending.id(), unknown.cause());
+        yield pending.unknown();
+      }
+      case ProviderOutcome.NotReached notReached -> pending.failed();
+    };
   }
 
   // A conflict on the key means a committed row holds it: each repository statement is its own
