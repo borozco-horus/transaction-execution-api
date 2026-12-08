@@ -1,4 +1,4 @@
-package transactions.infrastructure;
+package transactions.infrastructure.config;
 
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -11,7 +11,7 @@ import transactions.application.query.ListTransactionsHandler;
 import transactions.application.query.TransactionQueryRepository;
 
 @Configuration(proxyBeanMethods = false)
-public class UseCaseConfiguration {
+public class HandlerConfiguration {
 
   @Bean
   Clock clock() {
