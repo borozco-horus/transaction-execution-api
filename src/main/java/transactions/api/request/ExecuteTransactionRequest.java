@@ -21,14 +21,14 @@ public record ExecuteTransactionRequest(
       Arrays.stream(TransactionType.values()).map(Enum::name).collect(Collectors.toSet());
 
   /** A request whose fields passed the shape checks; the only way to a command. */
-  public record Valid(
+  record Valid(
       AccountId accountId,
       TransactionType type,
       BigDecimal amount,
       String currency,
       String description) {
 
-    public ExecuteTransactionCommand toCommand(String idempotencyKey) {
+    ExecuteTransactionCommand toCommand(String idempotencyKey) {
       return new ExecuteTransactionCommand(
           accountId, type, amount, currency, description, idempotencyKey);
     }
@@ -36,7 +36,7 @@ public record ExecuteTransactionRequest(
 
   // Spec A3 and D3: required fields are checked here, in this order, before any business rule.
   // The domain owns the accountId rules (spec D13).
-  public Valid validated() {
+  Valid validated() {
     var validAccountId = new AccountId(required(accountId, "accountId"));
     var validType = transactionType(required(type, "type"));
     required(amount, "amount");
