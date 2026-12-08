@@ -72,14 +72,7 @@ class ExecuteTransactionHandlerTest {
 
   @Test
   void storesPendingTransactionBeforeCallingTheProviderOnce() {
-    handler.handle(
-        new ExecuteTransactionCommand(
-            new AccountId("account-1"),
-            TransactionType.CREDIT,
-            new BigDecimal("1500"),
-            "MXN",
-            "salary",
-            null));
+    handler.handle(credit("1500", "salary", null));
 
     assertThat(provider.requests()).hasSize(1);
     Transaction sent = provider.requests().getFirst();
@@ -324,15 +317,7 @@ class ExecuteTransactionHandlerTest {
             new BigDecimal("2500.00"),
             Instant.parse("2026-11-27T10:15:31.654321999Z")));
 
-    var result =
-        nanosecondHandler.handle(
-            new ExecuteTransactionCommand(
-                new AccountId("account-1"),
-                TransactionType.CREDIT,
-                new BigDecimal("1500"),
-                "MXN",
-                null,
-                null));
+    var result = nanosecondHandler.handle(credit("1500", null, null));
 
     var createdAt = Instant.parse("2026-11-27T10:15:30.123456Z");
     var executedAt = Instant.parse("2026-11-27T10:15:31.654321Z");
@@ -509,14 +494,17 @@ class ExecuteTransactionHandlerTest {
   }
 
   private Transaction executeKeyed(String key, String amount, String description) {
-    return handler.handle(
-        new ExecuteTransactionCommand(
-            new AccountId("account-1"),
-            TransactionType.CREDIT,
-            new BigDecimal(amount),
-            "MXN",
-            description,
-            key));
+    return handler.handle(credit(amount, description, key));
+  }
+
+  private static ExecuteTransactionCommand credit(String amount, String description, String key) {
+    return new ExecuteTransactionCommand(
+        new AccountId("account-1"),
+        TransactionType.CREDIT,
+        new BigDecimal(amount),
+        "MXN",
+        description,
+        key);
   }
 
   private static Logger handlerLogger() {
@@ -524,14 +512,7 @@ class ExecuteTransactionHandlerTest {
   }
 
   private Transaction executeCredit() {
-    return handler.handle(
-        new ExecuteTransactionCommand(
-            new AccountId("account-1"),
-            TransactionType.CREDIT,
-            new BigDecimal("1500.00"),
-            "MXN",
-            null,
-            null));
+    return handler.handle(credit("1500.00", null, null));
   }
 
   private static void assertNoProviderValues(Transaction result) {
