@@ -39,6 +39,18 @@ public class ApiExceptionHandler {
                 "The Idempotency-Key was already used with a different request."));
   }
 
+  @ExceptionHandler(ProviderNotReachedException.class)
+  ResponseEntity<ProblemDetail> providerNotReached(ProviderNotReachedException e) {
+    var problem =
+        ProblemDetails.of(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "Provider not reached",
+            "PROVIDER_NOT_REACHED",
+            "The provider was not reached; the transaction was not executed.");
+    problem.setProperty("transactionId", e.transactionId());
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem);
+  }
+
   @ExceptionHandler(TransactionNotFoundException.class)
   ResponseEntity<ProblemDetail> transactionNotFound(TransactionNotFoundException e) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
