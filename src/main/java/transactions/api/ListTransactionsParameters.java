@@ -4,13 +4,14 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Set;
 import org.springframework.util.MultiValueMap;
+import transactions.application.query.ListTransactionsQuery;
 import transactions.application.query.TransactionFilter;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 import transactions.domain.TransactionViolationException;
 
-class TransactionQueryParameters {
+final class ListTransactionsParameters {
 
   private static final String INVALID_QUERY_PARAMETER = "INVALID_QUERY_PARAMETER";
   // Spec D7: names are case-sensitive.
@@ -22,26 +23,25 @@ class TransactionQueryParameters {
   // Spec D16: the deepest row an offset query can reach.
   private static final long MAX_REACHABLE_ROW = 10_000;
 
-  private final TransactionFilter filter;
-  private final int page;
-  private final int limit;
+  private ListTransactionsParameters() {}
 
-  TransactionQueryParameters(MultiValueMap<String, String> parameters) {
+  static ListTransactionsQuery parse(MultiValueMap<String, String> parameters) {
     for (var name : parameters.keySet()) {
       if (!KNOWN_NAMES.contains(name)) {
         throw new InvalidRequestException("UNKNOWN_QUERY_PARAMETER", name);
       }
     }
-    this.filter =
+    var filter =
         new TransactionFilter(
             accountId(single(parameters, "accountId")),
             enumValue(single(parameters, "status"), TransactionStatus.class, "status"),
             enumValue(single(parameters, "type"), TransactionType.class, "type"));
-    this.page = number(single(parameters, "page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
-    this.limit = number(single(parameters, "limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
+    var page = number(single(parameters, "page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
+    var limit = number(single(parameters, "limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
     if ((long) page * limit > MAX_REACHABLE_ROW) {
       throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "page");
     }
+    return new ListTransactionsQuery(filter, page, limit);
   }
 
   // Spec D7: a parameter given more than once is invalid, even with equal values.
@@ -93,17 +93,5 @@ class TransactionQueryParameters {
       throw new InvalidRequestException(INVALID_QUERY_PARAMETER, field);
     }
     return number.intValueExact();
-  }
-
-  TransactionFilter filter() {
-    return filter;
-  }
-
-  int page() {
-    return page;
-  }
-
-  int limit() {
-    return limit;
   }
 }

@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
+import transactions.application.command.ExecuteTransactionCommand;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionType;
 
@@ -18,11 +19,12 @@ public record ExecuteTransactionRequest(
       Arrays.stream(TransactionType.values()).map(Enum::name).collect(Collectors.toSet());
 
   // Spec A3 and D3: required fields are checked here, before any business rule.
-  AccountId requireFields() {
+  void validate() {
     if (accountId == null) {
       throw missing("accountId");
     }
-    var validAccountId = new AccountId(accountId);
+    // The domain owns the accountId rules (spec D13); this throws on the first one broken.
+    new AccountId(accountId);
     if (type == null) {
       throw missing("type");
     }
@@ -37,11 +39,17 @@ public record ExecuteTransactionRequest(
       requireNoNul(description, "description");
       requireMaxLength(description, MAX_DESCRIPTION_LENGTH, "description");
     }
-    return validAccountId;
   }
 
-  TransactionType transactionType() {
-    return TransactionType.valueOf(type);
+  /** Call after {@link #validate()}, which guarantees every conversion below succeeds. */
+  ExecuteTransactionCommand toCommand(String idempotencyKey) {
+    return new ExecuteTransactionCommand(
+        new AccountId(accountId),
+        TransactionType.valueOf(type),
+        amount,
+        currency,
+        description,
+        idempotencyKey);
   }
 
   private static void requireMaxLength(String value, int maxLength, String field) {

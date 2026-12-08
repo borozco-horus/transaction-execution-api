@@ -6,11 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
-class TransactionCommandControllerTest {
+class IdempotencyKeyHeaderTest {
 
   @Test
   void rejectsAKeyContainingDel() {
-    assertThatThrownBy(() -> TransactionCommandController.idempotencyKey(headerWith("a\u007F")))
+    assertThatThrownBy(() -> IdempotencyKeyHeader.parse(headerWith("a\u007F")))
         .isInstanceOfSatisfying(
             InvalidRequestException.class,
             e -> {
@@ -21,12 +21,12 @@ class TransactionCommandControllerTest {
 
   @Test
   void acceptsAKeyContainingTilde() {
-    assertThat(TransactionCommandController.idempotencyKey(headerWith("a~"))).isEqualTo("a~");
+    assertThat(IdempotencyKeyHeader.parse(headerWith("a~"))).isEqualTo("a~");
   }
 
   @Test
   void acceptsATildeOnlyKey() {
-    assertThat(TransactionCommandController.idempotencyKey(headerWith("~"))).isEqualTo("~");
+    assertThat(IdempotencyKeyHeader.parse(headerWith("~"))).isEqualTo("~");
   }
 
   private static HttpHeaders headerWith(String value) {

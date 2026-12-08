@@ -16,7 +16,7 @@ import transactions.application.query.TransactionFilter;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
-class TransactionQueryParametersTest {
+class ListTransactionsParametersTest {
 
   private static final String MONEY_BAG = "\uD83D\uDCB8";
 
@@ -36,7 +36,7 @@ class TransactionQueryParametersTest {
   @ParameterizedTest
   @EnumSource(TransactionStatus.class)
   void acceptsEveryStatusName(TransactionStatus status) {
-    var parameters = new TransactionQueryParameters(parameters("status", status.name()));
+    var parameters = ListTransactionsParameters.parse(parameters("status", status.name()));
 
     assertThat(parameters.filter().status()).isEqualTo(status);
   }
@@ -44,7 +44,7 @@ class TransactionQueryParametersTest {
   @ParameterizedTest
   @EnumSource(TransactionType.class)
   void acceptsEveryTypeName(TransactionType type) {
-    var parameters = new TransactionQueryParameters(parameters("type", type.name()));
+    var parameters = ListTransactionsParameters.parse(parameters("type", type.name()));
 
     assertThat(parameters.filter().type()).isEqualTo(type);
   }
@@ -92,14 +92,14 @@ class TransactionQueryParametersTest {
   @ParameterizedTest
   @CsvSource({"1,1", "01,1", "007,7"})
   void acceptsAPage(String value, int expected) {
-    assertThat(new TransactionQueryParameters(parameters("page", value)).page())
+    assertThat(ListTransactionsParameters.parse(parameters("page", value)).page())
         .isEqualTo(expected);
   }
 
   @ParameterizedTest
   @CsvSource({"1,1", "100,100", "0100,100"})
   void acceptsALimit(String value, int expected) {
-    assertThat(new TransactionQueryParameters(parameters("limit", value)).limit())
+    assertThat(ListTransactionsParameters.parse(parameters("limit", value)).limit())
         .isEqualTo(expected);
   }
 
@@ -112,14 +112,14 @@ class TransactionQueryParametersTest {
   @ParameterizedTest
   @CsvSource({"100,100", "500,"})
   void acceptsAPageThatEndsAtTheTenThousandthRow(String page, String limit) {
-    var parameters = new TransactionQueryParameters(pageAndLimit(page, limit));
+    var parameters = ListTransactionsParameters.parse(pageAndLimit(page, limit));
 
     assertThat(parameters.page()).isEqualTo(Integer.parseInt(page));
   }
 
   @Test
   void anAbsentPageAndLimitUseTheDefaults() {
-    var parameters = new TransactionQueryParameters(new LinkedMultiValueMap<>());
+    var parameters = ListTransactionsParameters.parse(new LinkedMultiValueMap<>());
 
     assertThat(parameters.page()).isEqualTo(1);
     assertThat(parameters.limit()).isEqualTo(20);
@@ -138,7 +138,7 @@ class TransactionQueryParametersTest {
   @ParameterizedTest
   @MethodSource("validAccountIds")
   void passesAValidAccountIdThroughUnchanged(String value) {
-    var parameters = new TransactionQueryParameters(parameters("accountId", value));
+    var parameters = ListTransactionsParameters.parse(parameters("accountId", value));
 
     assertThat(parameters.filter().accountId()).isEqualTo(value);
   }
@@ -149,7 +149,7 @@ class TransactionQueryParametersTest {
 
   @Test
   void anAbsentAccountIdMeansNoFilter() {
-    var parameters = new TransactionQueryParameters(new LinkedMultiValueMap<>());
+    var parameters = ListTransactionsParameters.parse(new LinkedMultiValueMap<>());
 
     assertThat(parameters.filter().accountId()).isNull();
   }
@@ -192,7 +192,7 @@ class TransactionQueryParametersTest {
     parameters.add(name, "x");
     parameters.add("limit", "5");
 
-    assertThatThrownBy(() -> new TransactionQueryParameters(parameters))
+    assertThatThrownBy(() -> ListTransactionsParameters.parse(parameters))
         .isInstanceOfSatisfying(
             InvalidRequestException.class,
             e -> {
@@ -210,7 +210,7 @@ class TransactionQueryParametersTest {
     parameters.add("page", "2");
     parameters.add("limit", "5");
 
-    var query = new TransactionQueryParameters(parameters);
+    var query = ListTransactionsParameters.parse(parameters);
 
     assertThat(query.filter())
         .isEqualTo(
@@ -221,7 +221,7 @@ class TransactionQueryParametersTest {
 
   @Test
   void anAbsentStatusAndTypeMeanNoFilter() {
-    var parameters = new TransactionQueryParameters(new LinkedMultiValueMap<>());
+    var parameters = ListTransactionsParameters.parse(new LinkedMultiValueMap<>());
 
     assertThat(parameters.filter().status()).isNull();
     assertThat(parameters.filter().type()).isNull();
@@ -232,7 +232,7 @@ class TransactionQueryParametersTest {
   }
 
   private static void assertInvalid(String name, MultiValueMap<String, String> parameters) {
-    assertThatThrownBy(() -> new TransactionQueryParameters(parameters))
+    assertThatThrownBy(() -> ListTransactionsParameters.parse(parameters))
         .isInstanceOfSatisfying(
             InvalidRequestException.class,
             e -> {
