@@ -1,6 +1,7 @@
 package transactions.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static transactions.domain.TransactionFixtures.pendingCredit;
 
 import java.math.BigDecimal;
 import java.net.Socket;
@@ -479,13 +480,7 @@ class QueryTransactionsApiIT {
   }
 
   private Transaction insert(UUID id, Instant createdAt) {
-    var row =
-        Transaction.pending(
-            id,
-            new AccountId("account-1"),
-            new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
-            null,
-            createdAt);
+    var row = pendingCredit(id, createdAt);
     repository.insert(row);
     return row;
   }

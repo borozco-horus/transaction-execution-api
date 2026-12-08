@@ -1,15 +1,12 @@
 package transactions.application.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static transactions.domain.TransactionFixtures.pendingCredit;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import transactions.domain.AccountId;
 import transactions.domain.Transaction;
-import transactions.domain.TransactionOrder;
-import transactions.domain.TransactionType;
 
 class GetTransactionByIdHandlerTest {
 
@@ -34,11 +31,6 @@ class GetTransactionByIdHandlerTest {
   }
 
   private static Transaction transaction(UUID id) {
-    return Transaction.pending(
-        id,
-        new AccountId("account-1"),
-        new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
-        null,
-        Instant.parse("2026-11-27T10:00:00Z"));
+    return pendingCredit(id, Instant.parse("2026-11-27T10:00:00Z"));
   }
 }

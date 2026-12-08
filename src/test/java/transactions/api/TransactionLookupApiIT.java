@@ -4,9 +4,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
+import static transactions.domain.TransactionFixtures.pendingCredit;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -29,10 +29,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 import transactions.application.command.TransactionCommandRepository;
-import transactions.domain.AccountId;
-import transactions.domain.Transaction;
-import transactions.domain.TransactionOrder;
-import transactions.domain.TransactionType;
 
 // Spec D12 and AC 50 to 53 over HTTP. The 503 side of AC 53 is in ProviderNotReachedApiIT.
 @Import(TestcontainersConfiguration.class)
@@ -96,14 +92,7 @@ class TransactionLookupApiIT {
 
   @Test
   void aFailedTransactionIs200WithStatusFailed() throws Exception {
-    var failed =
-        Transaction.pending(
-                UUID.randomUUID(),
-                new AccountId("account-1"),
-                new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
-                null,
-                Instant.parse("2026-11-27T10:15:30Z"))
-            .failed();
+    var failed = pendingCredit(UUID.randomUUID(), Instant.parse("2026-11-27T10:15:30Z")).failed();
     repository.insert(failed);
 
     var response = get("/transactions/" + failed.id());

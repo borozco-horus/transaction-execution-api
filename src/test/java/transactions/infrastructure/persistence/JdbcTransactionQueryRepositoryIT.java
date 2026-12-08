@@ -1,6 +1,7 @@
 package transactions.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static transactions.domain.TransactionFixtures.pendingCredit;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -183,13 +184,7 @@ class JdbcTransactionQueryRepositoryIT {
   }
 
   private Transaction insertAt(UUID id, String createdAt) {
-    var row =
-        Transaction.pending(
-            id,
-            new AccountId("account-1"),
-            new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
-            null,
-            Instant.parse(createdAt));
+    var row = pendingCredit(id, Instant.parse(createdAt));
     commands.insert(row);
     return row;
   }
