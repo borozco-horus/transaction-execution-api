@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.command;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -7,13 +7,13 @@ import transactions.domain.Transaction;
 
 class RecordingTransactionProvider implements TransactionProvider {
 
-  private final InMemoryTransactionRepository repository;
+  private final InMemoryTransactionCommandRepository repository;
   private final List<Transaction> requests = new ArrayList<>();
   private List<Transaction> rowsStoredAtCallTime = List.of();
   private ProviderOutcome outcome = new ProviderOutcome.Unknown("http-502");
   private Consumer<Transaction> duringCall = pending -> {};
 
-  RecordingTransactionProvider(InMemoryTransactionRepository repository) {
+  RecordingTransactionProvider(InMemoryTransactionCommandRepository repository) {
     this.repository = repository;
   }
 

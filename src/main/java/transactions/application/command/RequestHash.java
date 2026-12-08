@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.command;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;

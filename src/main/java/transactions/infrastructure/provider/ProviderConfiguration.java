@@ -3,7 +3,7 @@ package transactions.infrastructure.provider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import transactions.application.TransactionProvider;
+import transactions.application.command.TransactionProvider;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ProviderProperties.class)

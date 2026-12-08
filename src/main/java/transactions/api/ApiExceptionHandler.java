@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
-import transactions.application.IdempotencyKeyReusedException;
+import transactions.application.command.IdempotencyKeyReusedException;
 import transactions.domain.TransactionViolation;
 import transactions.domain.TransactionViolationException;
 

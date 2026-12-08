@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.command;
 
 public class IdempotencyKeyReusedException extends RuntimeException {
 

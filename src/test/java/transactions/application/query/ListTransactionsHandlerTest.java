@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -8,24 +8,24 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
-import transactions.application.query.TransactionFilter;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
-class QueryTransactionsTest {
+class ListTransactionsHandlerTest {
 
-  private final InMemoryTransactionRepository repository = new InMemoryTransactionRepository();
-  private final QueryTransactions queryTransactions = new QueryTransactions(repository);
+  private final InMemoryTransactionQueryRepository repository =
+      new InMemoryTransactionQueryRepository();
+  private final ListTransactionsHandler handler = new ListTransactionsHandler(repository);
 
   @Test
   void firstPageAsksForOffsetZeroAndOneExtraRowWithTheFilterUnchanged() {
     var filter =
         new TransactionFilter("account-1", TransactionStatus.EXECUTED, TransactionType.DEBIT);
 
-    queryTransactions.query(filter, 1, 20);
+    handler.handle(new ListTransactionsQuery(filter, 1, 20));
 
     assertThat(repository.lastFilter()).isSameAs(filter);
     assertThat(repository.lastOffset()).isZero();
@@ -34,7 +34,7 @@ class QueryTransactionsTest {
 
   @Test
   void laterPagesSkipWholePages() {
-    queryTransactions.query(new TransactionFilter(null, null, null), 3, 20);
+    handler.handle(new ListTransactionsQuery(new TransactionFilter(null, null, null), 3, 20));
 
     assertThat(repository.lastOffset()).isEqualTo(40L);
     assertThat(repository.lastLimit()).isEqualTo(21);
@@ -42,7 +42,8 @@ class QueryTransactionsTest {
 
   @Test
   void theLargestPageWithTheLargestLimitDoesNotOverflow() {
-    queryTransactions.query(new TransactionFilter(null, null, null), Integer.MAX_VALUE, 100);
+    handler.handle(
+        new ListTransactionsQuery(new TransactionFilter(null, null, null), Integer.MAX_VALUE, 100));
 
     assertThat(repository.lastOffset()).isEqualTo(214_748_364_600L);
     assertThat(repository.lastLimit()).isEqualTo(101);
@@ -51,9 +52,10 @@ class QueryTransactionsTest {
   @Test
   void anExtraRowMeansThereIsANextPageAndIsNotReturned() {
     var rows = rows(4);
-    repository.returnOnFind(rows);
+    repository.returnOnFindPage(rows);
 
-    var page = queryTransactions.query(new TransactionFilter(null, null, null), 1, 3);
+    var page =
+        handler.handle(new ListTransactionsQuery(new TransactionFilter(null, null, null), 1, 3));
 
     assertThat(page.items()).containsExactlyElementsOf(rows.subList(0, 3));
     assertThat(page.hasNext()).isTrue();
@@ -62,9 +64,10 @@ class QueryTransactionsTest {
   @Test
   void exactlyLimitRowsMeansThereIsNoNextPage() {
     var rows = rows(3);
-    repository.returnOnFind(rows);
+    repository.returnOnFindPage(rows);
 
-    var page = queryTransactions.query(new TransactionFilter(null, null, null), 1, 3);
+    var page =
+        handler.handle(new ListTransactionsQuery(new TransactionFilter(null, null, null), 1, 3));
 
     assertThat(page.items()).containsExactlyElementsOf(rows);
     assertThat(page.hasNext()).isFalse();
@@ -72,7 +75,8 @@ class QueryTransactionsTest {
 
   @Test
   void noRowsMeansAnEmptyPageWithoutNext() {
-    var page = queryTransactions.query(new TransactionFilter(null, null, null), 5, 3);
+    var page =
+        handler.handle(new ListTransactionsQuery(new TransactionFilter(null, null, null), 5, 3));
 
     assertThat(page.items()).isEmpty();
     assertThat(page.hasNext()).isFalse();

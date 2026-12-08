@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.command;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -6,15 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import transactions.application.command.KeyedTransaction;
-import transactions.application.command.TransactionCommandRepository;
-import transactions.application.query.TransactionFilter;
-import transactions.application.query.TransactionQueryRepository;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
-class InMemoryTransactionRepository
-    implements TransactionCommandRepository, TransactionQueryRepository {
+class InMemoryTransactionCommandRepository implements TransactionCommandRepository {
 
   private record StoredKey(UUID id, byte[] requestHash) {}
 
@@ -24,10 +19,6 @@ class InMemoryTransactionRepository
   private boolean anotherRequestWinsMarking;
   private RuntimeException readFailure;
   private RuntimeException updateFailure;
-  private List<Transaction> foundRows = List.of();
-  private TransactionFilter lastFilter;
-  private long lastOffset;
-  private int lastLimit;
 
   @Override
   public void insert(Transaction pending) {
@@ -93,30 +84,6 @@ class InMemoryTransactionRepository
       throw readFailure;
     }
     return rows.stream().filter(row -> row.id().equals(id)).findFirst();
-  }
-
-  @Override
-  public List<Transaction> findPage(TransactionFilter filter, long offset, int limit) {
-    lastFilter = filter;
-    lastOffset = offset;
-    lastLimit = limit;
-    return foundRows;
-  }
-
-  void returnOnFind(List<Transaction> found) {
-    foundRows = found;
-  }
-
-  TransactionFilter lastFilter() {
-    return lastFilter;
-  }
-
-  long lastOffset() {
-    return lastOffset;
-  }
-
-  int lastLimit() {
-    return lastLimit;
   }
 
   void replace(Transaction row) {

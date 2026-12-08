@@ -16,8 +16,12 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import transactions.application.ExecuteTransaction;
-import transactions.application.QueryTransactions;
+import transactions.application.command.ExecuteTransactionCommand;
+import transactions.application.command.ExecuteTransactionHandler;
+import transactions.application.query.GetTransactionByIdHandler;
+import transactions.application.query.GetTransactionByIdQuery;
+import transactions.application.query.ListTransactionsHandler;
+import transactions.application.query.ListTransactionsQuery;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
@@ -33,19 +37,25 @@ class TransactionController {
       Pattern.compile(
           "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
-  private final ExecuteTransaction executeTransaction;
-  private final QueryTransactions queryTransactions;
+  private final ExecuteTransactionHandler executeTransactionHandler;
+  private final GetTransactionByIdHandler getTransactionByIdHandler;
+  private final ListTransactionsHandler listTransactionsHandler;
 
   TransactionController(
-      ExecuteTransaction executeTransaction, QueryTransactions queryTransactions) {
-    this.executeTransaction = executeTransaction;
-    this.queryTransactions = queryTransactions;
+      ExecuteTransactionHandler executeTransactionHandler,
+      GetTransactionByIdHandler getTransactionByIdHandler,
+      ListTransactionsHandler listTransactionsHandler) {
+    this.executeTransactionHandler = executeTransactionHandler;
+    this.getTransactionByIdHandler = getTransactionByIdHandler;
+    this.listTransactionsHandler = listTransactionsHandler;
   }
 
   @GetMapping
   TransactionPageResponse list(@RequestParam MultiValueMap<String, String> parameters) {
     var query = new TransactionQueryParameters(parameters);
-    var page = queryTransactions.query(query.filter(), query.page(), query.limit());
+    var page =
+        listTransactionsHandler.handle(
+            new ListTransactionsQuery(query.filter(), query.page(), query.limit()));
     return TransactionPageResponse.from(page, query.page(), query.limit());
   }
 
@@ -54,8 +64,8 @@ class TransactionController {
     if (!CANONICAL_UUID.matcher(id).matches()) {
       throw new InvalidRequestException("INVALID_TRANSACTION_ID", null);
     }
-    return queryTransactions
-        .findById(UUID.fromString(id))
+    return getTransactionByIdHandler
+        .handle(new GetTransactionByIdQuery(UUID.fromString(id)))
         .<ResponseEntity<Object>>map(found -> ResponseEntity.ok(TransactionResponse.from(found)))
         .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(transactionNotFound()));
   }
@@ -70,13 +80,14 @@ class TransactionController {
     var accountId = request.requireFields();
     var idempotencyKey = idempotencyKey(headers);
     var transaction =
-        executeTransaction.execute(
-            accountId,
-            request.transactionType(),
-            request.amount(),
-            request.currency(),
-            request.description(),
-            idempotencyKey);
+        executeTransactionHandler.handle(
+            new ExecuteTransactionCommand(
+                accountId,
+                request.transactionType(),
+                request.amount(),
+                request.currency(),
+                request.description(),
+                idempotencyKey));
     var status = statusFor(transaction.status());
     if (transaction.status() == TransactionStatus.FAILED) {
       return ResponseEntity.status(status).body(providerNotReached(transaction, status));

@@ -1,6 +1,5 @@
-package transactions.application;
+package transactions.application.command;
 
-import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
@@ -9,48 +8,43 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import transactions.application.command.TransactionCommandRepository;
-import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionStatus;
-import transactions.domain.TransactionType;
 
 // Log lines carry only the id, the outcome, the provider transaction id and the cause type of an
 // UNKNOWN outcome (an HTTP status or an exception class name): exception messages from the
 // database can echo row values such as accountId (spec D10).
-public class ExecuteTransaction {
+public class ExecuteTransactionHandler {
 
-  private static final Logger log = LoggerFactory.getLogger(ExecuteTransaction.class);
+  private static final Logger log = LoggerFactory.getLogger(ExecuteTransactionHandler.class);
 
   private final TransactionCommandRepository repository;
   private final TransactionProvider provider;
   private final Clock clock;
 
-  public ExecuteTransaction(
+  public ExecuteTransactionHandler(
       TransactionCommandRepository repository, TransactionProvider provider, Clock clock) {
     this.repository = repository;
     this.provider = provider;
     this.clock = clock;
   }
 
-  public Transaction execute(
-      AccountId accountId,
-      TransactionType type,
-      BigDecimal amount,
-      String currency,
-      String description,
-      String idempotencyKey) {
-    var order = new TransactionOrder(type, amount, currency);
+  public Transaction handle(ExecuteTransactionCommand command) {
+    var order = new TransactionOrder(command.type(), command.amount(), command.currency());
     Transaction pending =
         Transaction.pending(
-            UUID.randomUUID(), accountId, order, description, toMicros(clock.instant()));
-    if (idempotencyKey == null) {
+            UUID.randomUUID(),
+            command.accountId(),
+            order,
+            command.description(),
+            toMicros(clock.instant()));
+    if (command.idempotencyKey() == null) {
       repository.insert(pending);
     } else {
-      var requestHash = RequestHash.of(accountId.value(), order, description);
-      if (!repository.insertIfKeyAbsent(pending, idempotencyKey, requestHash)) {
-        var stored = storedForKey(idempotencyKey, requestHash);
+      var requestHash = RequestHash.of(command.accountId().value(), order, command.description());
+      if (!repository.insertIfKeyAbsent(pending, command.idempotencyKey(), requestHash)) {
+        var stored = storedForKey(command.idempotencyKey(), requestHash);
         if (stored.status() != TransactionStatus.FAILED) {
           return stored;
         }

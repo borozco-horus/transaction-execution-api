@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,29 +25,30 @@ import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 import transactions.domain.TransactionViolationException;
 
-class ExecuteTransactionTest {
+class ExecuteTransactionHandlerTest {
 
   // Database errors can echo row values, so their message must never reach the log.
   private static final String SENSITIVE_ERROR =
       "duplicate key: Key (account_id, amount)=(account-1, 1500.00)";
   private static final Instant NOW = Instant.parse("2026-11-27T10:15:30.123456Z");
 
-  private final InMemoryTransactionRepository repository = new InMemoryTransactionRepository();
+  private final InMemoryTransactionCommandRepository repository =
+      new InMemoryTransactionCommandRepository();
   private final RecordingTransactionProvider provider =
       new RecordingTransactionProvider(repository);
-  private final ExecuteTransaction executeTransaction =
-      new ExecuteTransaction(repository, provider, Clock.fixed(NOW, ZoneOffset.UTC));
+  private final ExecuteTransactionHandler handler =
+      new ExecuteTransactionHandler(repository, provider, Clock.fixed(NOW, ZoneOffset.UTC));
   private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
   @BeforeEach
   void captureLogs() {
     logs.start();
-    useCaseLogger().addAppender(logs);
+    handlerLogger().addAppender(logs);
   }
 
   @AfterEach
   void releaseLogs() {
-    useCaseLogger().detachAppender(logs);
+    handlerLogger().detachAppender(logs);
   }
 
   @ParameterizedTest
@@ -60,8 +61,9 @@ class ExecuteTransactionTest {
   void invalidOrderStoresNothingAndDoesNotCallTheProvider(
       TransactionType type, BigDecimal amount, String currency) {
     assertThatThrownBy(() ->
-            executeTransaction.execute(
-                new AccountId("account-1"), type, amount, currency, null, null))
+            handler.handle(
+                new ExecuteTransactionCommand(
+                    new AccountId("account-1"), type, amount, currency, null, null)))
         .isInstanceOf(TransactionViolationException.class);
 
     assertThat(provider.requests()).isEmpty();
@@ -70,13 +72,14 @@ class ExecuteTransactionTest {
 
   @Test
   void storesPendingTransactionBeforeCallingTheProviderOnce() {
-    executeTransaction.execute(
-        new AccountId("account-1"),
-        TransactionType.CREDIT,
-        new BigDecimal("1500"),
-        "MXN",
-        "salary",
-        null);
+    handler.handle(
+        new ExecuteTransactionCommand(
+            new AccountId("account-1"),
+            TransactionType.CREDIT,
+            new BigDecimal("1500"),
+            "MXN",
+            "salary",
+            null));
 
     assertThat(provider.requests()).hasSize(1);
     Transaction sent = provider.requests().getFirst();
@@ -283,13 +286,14 @@ class ExecuteTransactionTest {
     provider.respondWith(new ProviderOutcome.Unknown("http-502"));
 
     var result =
-        executeTransaction.execute(
-            new AccountId("distinct-account-77"),
-            TransactionType.CREDIT,
-            new BigDecimal("4321.09"),
-            "MXN",
-            "distinct description",
-            null);
+        handler.handle(
+            new ExecuteTransactionCommand(
+                new AccountId("distinct-account-77"),
+                TransactionType.CREDIT,
+                new BigDecimal("4321.09"),
+                "MXN",
+                "distinct description",
+                null));
 
     assertThat(logs.list)
         .singleElement()
@@ -313,7 +317,7 @@ class ExecuteTransactionTest {
   @Test
   void truncatesCreatedAtAndExecutedAtToMicroseconds() {
     var clock = Clock.fixed(Instant.parse("2026-11-27T10:15:30.123456789Z"), ZoneOffset.UTC);
-    var useCase = new ExecuteTransaction(repository, provider, clock);
+    var nanosecondHandler = new ExecuteTransactionHandler(repository, provider, clock);
     provider.respondWith(
         new ProviderOutcome.Approved(
             "provider-tx-1",
@@ -321,13 +325,14 @@ class ExecuteTransactionTest {
             Instant.parse("2026-11-27T10:15:31.654321999Z")));
 
     var result =
-        useCase.execute(
-            new AccountId("account-1"),
-            TransactionType.CREDIT,
-            new BigDecimal("1500"),
-            "MXN",
-            null,
-            null);
+        nanosecondHandler.handle(
+            new ExecuteTransactionCommand(
+                new AccountId("account-1"),
+                TransactionType.CREDIT,
+                new BigDecimal("1500"),
+                "MXN",
+                null,
+                null));
 
     var createdAt = Instant.parse("2026-11-27T10:15:30.123456Z");
     var executedAt = Instant.parse("2026-11-27T10:15:31.654321Z");
@@ -471,8 +476,9 @@ class ExecuteTransactionTest {
     var first = executeKeyed("key-1", "1500.00", "salary");
 
     assertThatThrownBy(() ->
-            executeTransaction.execute(
-                new AccountId(accountId), type, amount, "MXN", description, "key-1"))
+            handler.handle(
+                new ExecuteTransactionCommand(
+                    new AccountId(accountId), type, amount, "MXN", description, "key-1")))
         .isInstanceOf(IdempotencyKeyReusedException.class);
 
     assertThat(provider.requests()).hasSize(1);
@@ -503,27 +509,29 @@ class ExecuteTransactionTest {
   }
 
   private Transaction executeKeyed(String key, String amount, String description) {
-    return executeTransaction.execute(
-        new AccountId("account-1"),
-        TransactionType.CREDIT,
-        new BigDecimal(amount),
-        "MXN",
-        description,
-        key);
+    return handler.handle(
+        new ExecuteTransactionCommand(
+            new AccountId("account-1"),
+            TransactionType.CREDIT,
+            new BigDecimal(amount),
+            "MXN",
+            description,
+            key));
   }
 
-  private static Logger useCaseLogger() {
-    return (Logger) LoggerFactory.getLogger(ExecuteTransaction.class);
+  private static Logger handlerLogger() {
+    return (Logger) LoggerFactory.getLogger(ExecuteTransactionHandler.class);
   }
 
   private Transaction executeCredit() {
-    return executeTransaction.execute(
-        new AccountId("account-1"),
-        TransactionType.CREDIT,
-        new BigDecimal("1500.00"),
-        "MXN",
-        null,
-        null);
+    return handler.handle(
+        new ExecuteTransactionCommand(
+            new AccountId("account-1"),
+            TransactionType.CREDIT,
+            new BigDecimal("1500.00"),
+            "MXN",
+            null,
+            null));
   }
 
   private static void assertNoProviderValues(Transaction result) {

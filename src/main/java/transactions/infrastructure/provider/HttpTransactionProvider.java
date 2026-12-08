@@ -26,8 +26,8 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
-import transactions.application.ProviderOutcome;
-import transactions.application.TransactionProvider;
+import transactions.application.command.ProviderOutcome;
+import transactions.application.command.TransactionProvider;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 

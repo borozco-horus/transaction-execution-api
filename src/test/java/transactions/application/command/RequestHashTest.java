@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
