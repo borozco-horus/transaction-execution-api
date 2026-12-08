@@ -36,7 +36,6 @@ import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
 
-// Spec D7, D16 and AC 30 to 33, 45 to 49 and 61 over HTTP.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class QueryTransactionsApiIT {

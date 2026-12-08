@@ -12,7 +12,6 @@ import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-// Spec D18 and AC 64. Which values are accepted is tested over HTTP in HealthApiIT.
 class RequestIdFilterTest {
 
   private final RequestIdFilter filter = new RequestIdFilter();

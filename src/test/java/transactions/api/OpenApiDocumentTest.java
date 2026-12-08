@@ -25,7 +25,6 @@ import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 import transactions.domain.TransactionViolation;
 
-// Checks the hand-written docs/openapi.yaml against the code and the spec (D2, D3, D4, D7, D8).
 class OpenApiDocumentTest {
 
   private static final String SCHEMAS = "#/components/schemas/";

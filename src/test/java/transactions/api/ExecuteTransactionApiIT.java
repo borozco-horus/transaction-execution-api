@@ -652,7 +652,7 @@ class ExecuteTransactionApiIT {
     }
   }
 
-  // Spec D10 and AC 27: a failed final save leaves the row PENDING and the answer is 202 PENDING.
+  // A failed final save leaves the row PENDING and the answer is 202 PENDING.
   // The trigger's message carries the accountId, so it must not reach the log.
   @Test
   void failedFinalSaveReturns202PendingAndLogsWithoutRowValues() throws Exception {
@@ -831,7 +831,7 @@ class ExecuteTransactionApiIT {
         """);
   }
 
-  // Spec A5 and AC 36: from the HTTP request to the raw body the provider receives.
+  // From the HTTP request to the raw body the provider receives.
   @ParameterizedTest(name = "{0} -> {1}")
   @CsvSource({
     "10.000, 10.00",
@@ -852,7 +852,7 @@ class ExecuteTransactionApiIT {
         .doesNotContainIgnoringCase("e+");
   }
 
-  // Spec A8 and AC 17: unknown provider fields, at the root or nested, are ignored.
+  // Unknown provider fields, at the root or nested, are ignored.
   @Test
   void approvedProviderResponseWithExtraFieldsIsExecuted() throws Exception {
     stubProvider(

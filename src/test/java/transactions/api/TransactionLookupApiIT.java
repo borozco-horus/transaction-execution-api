@@ -30,7 +30,6 @@ import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 import transactions.application.command.TransactionCommandRepository;
 
-// Spec D12 and AC 50 to 53 over HTTP. The 503 side of AC 53 is in ProviderNotReachedApiIT.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class TransactionLookupApiIT {

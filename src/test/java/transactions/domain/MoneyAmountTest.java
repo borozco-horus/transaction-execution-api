@@ -8,7 +8,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Expected values follow spec A1 and A2.
 class MoneyAmountTest {
 
   @ParameterizedTest

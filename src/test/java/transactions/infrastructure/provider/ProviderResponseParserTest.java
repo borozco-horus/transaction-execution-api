@@ -16,7 +16,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.application.command.ProviderOutcome;
 
-// Expected values follow spec D6.
 class ProviderResponseParserTest {
 
   private static final JsonMapper JSON =
@@ -147,7 +146,6 @@ class ProviderResponseParserTest {
         .isEqualTo(new ProviderOutcome.Unknown("http-503"));
   }
 
-  // Spec D14: a 5xx without a valid REJECTED body is the only response that fails the breaker.
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',

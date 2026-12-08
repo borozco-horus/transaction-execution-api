@@ -148,7 +148,6 @@ class HttpTransactionProviderIT {
         .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", "Balance too low"));
   }
 
-  // Spec A8 and AC 17.
   @Test
   void approvedResponseWithExtraRootAndNestedFieldsIsApproved() {
     stubResponse(
@@ -454,7 +453,7 @@ class HttpTransactionProviderIT {
     }
   }
 
-  // Spec D10, AC 71: the cause type of an answer is http- and its status, nothing of the body.
+  // The cause type of an answer is http- and its status, nothing of the body.
   @Test
   void errorResponseWithoutAValidBodyCarriesTheStatusAsTheCause() {
     wireMock.stubFor(
@@ -536,7 +535,7 @@ class HttpTransactionProviderIT {
     wireMock.verify(1, postRequestedFor(urlEqualTo(EXECUTE_PATH)));
   }
 
-  // Spec D10, AC 71: the cause type of an I/O failure is the class name of the exception.
+  // The cause type of an I/O failure is the class name of the exception.
   @Test
   @Timeout(10)
   void responseTimeoutCarriesTheTimeoutExceptionClassAsTheCause() {
@@ -735,7 +734,6 @@ class HttpTransactionProviderIT {
   private static final ProviderProperties.CircuitBreaker ROOMY_BREAKER =
       new ProviderProperties.CircuitBreaker(20, 10, 50, OPEN, 3);
 
-  // Spec D19, AC 67.
   @Test
   @Timeout(20)
   void refusedTwiceThenApprovedIsApprovedAfterTwoJitteredWaitsAndOneRequest() throws IOException {
@@ -880,7 +878,6 @@ class HttpTransactionProviderIT {
         .isEqualTo(new ProviderOutcome.Rejected("INSUFFICIENT_FUNDS", null));
   }
 
-  // Spec D14, AC 55.
   @Test
   @Timeout(20)
   void callOverTheConcurrencyLimitIsNotReachedWithoutBeingSent() throws Exception {
@@ -899,7 +896,6 @@ class HttpTransactionProviderIT {
     assertThat(executeRequests()).isEqualTo(2);
   }
 
-  // Spec D14, AC 57.
   @Test
   @Timeout(20)
   void failedCallsOpenTheCircuitAndSuccessAfterTheWaitClosesIt() {
@@ -932,7 +928,7 @@ class HttpTransactionProviderIT {
             "Provider circuit breaker changed from HALF_OPEN to CLOSED");
   }
 
-  // Spec D14, AC 58: the provider answered, so these are not failures.
+  // The provider answered, so these are not failures.
   @Test
   void answersFromAWorkingProviderNeverOpenTheCircuit() {
     var breaker = providerWith(50, new ProviderProperties.CircuitBreaker(2, 2, 50, OPEN, 1));
@@ -958,7 +954,7 @@ class HttpTransactionProviderIT {
     assertThat(executeRequests()).isEqualTo(17);
   }
 
-  // Spec D14: a body cut short by the closed connection is an I/O failure of the call, so it counts
+  // A body cut short by the closed connection is an I/O failure of the call, so it counts
   // for the breaker although the 200 status line arrived. The outcome stays UNKNOWN (D6). WireMock
   // cannot send fewer bytes than its Content-Length, so a plain socket plays the provider.
   @Test

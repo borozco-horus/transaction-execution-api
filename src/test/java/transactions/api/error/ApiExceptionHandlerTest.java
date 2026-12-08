@@ -16,7 +16,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 
-// Spec D18 and AC 65. The SQL case is in ExecuteTransactionApiIT and DatabaseUnavailableApiIT.
 class ApiExceptionHandlerTest {
 
   private final Logger logger = (Logger) LoggerFactory.getLogger(ApiExceptionHandler.class);
@@ -72,7 +71,6 @@ class ApiExceptionHandlerTest {
                         .endsWith("sqlState=-")));
   }
 
-  // Spec D18, AC 72: the frames of the root cause, none of the messages.
   @Test
   void unexpectedErrorLogsTheRootCauseFramesAndNoMessageOfTheChain() {
     var root = new ArithmeticException("amount 4321.09 of distinct-account-77");

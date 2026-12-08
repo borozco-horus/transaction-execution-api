@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Sample transactions for tests whose expectations do not depend on the amount or the account. */
 public final class TransactionFixtures {
 
   private TransactionFixtures() {}

@@ -7,7 +7,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import transactions.domain.TransactionViolation;
 
-// Expected values follow spec D3 and D13.
 class ViolationProblemsTest {
 
   @ParameterizedTest

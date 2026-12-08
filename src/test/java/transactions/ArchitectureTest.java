@@ -173,7 +173,6 @@ class ArchitectureTest {
         classes);
   }
 
-  // Spec D18: the error log description reads the SQLState, and nothing else from JDBC.
   @ArchTest
   static void theErrorLogDescriptionUsesOnlySqlException(JavaClasses classes) {
     check(
