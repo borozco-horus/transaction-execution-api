@@ -4,7 +4,7 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Set;
 import org.springframework.util.MultiValueMap;
-import transactions.application.TransactionFilter;
+import transactions.application.query.TransactionFilter;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;

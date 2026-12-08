@@ -42,7 +42,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionRepository;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
@@ -74,11 +74,11 @@ class ExecuteTransactionApiIT {
 
   private final int port;
   private final JdbcClient jdbc;
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
 
   @Autowired
   ExecuteTransactionApiIT(
-      @LocalServerPort int port, JdbcClient jdbc, TransactionRepository repository) {
+      @LocalServerPort int port, JdbcClient jdbc, TransactionCommandRepository repository) {
     this.port = port;
     this.jdbc = jdbc;
     this.repository = repository;

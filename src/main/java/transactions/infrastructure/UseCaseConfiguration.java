@@ -6,7 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import transactions.application.ExecuteTransaction;
 import transactions.application.QueryTransactions;
 import transactions.application.TransactionProvider;
-import transactions.application.TransactionRepository;
+import transactions.application.command.TransactionCommandRepository;
+import transactions.application.query.TransactionQueryRepository;
 
 @Configuration(proxyBeanMethods = false)
 public class UseCaseConfiguration {
@@ -18,12 +19,12 @@ public class UseCaseConfiguration {
 
   @Bean
   ExecuteTransaction executeTransaction(
-      TransactionRepository repository, TransactionProvider provider, Clock clock) {
+      TransactionCommandRepository repository, TransactionProvider provider, Clock clock) {
     return new ExecuteTransaction(repository, provider, clock);
   }
 
   @Bean
-  QueryTransactions queryTransactions(TransactionRepository repository) {
+  QueryTransactions queryTransactions(TransactionQueryRepository repository) {
     return new QueryTransactions(repository);
   }
 }

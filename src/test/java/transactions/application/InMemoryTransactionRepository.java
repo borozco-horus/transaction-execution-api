@@ -6,10 +6,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import transactions.application.command.KeyedTransaction;
+import transactions.application.command.TransactionCommandRepository;
+import transactions.application.query.TransactionFilter;
+import transactions.application.query.TransactionQueryRepository;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 
-class InMemoryTransactionRepository implements TransactionRepository {
+class InMemoryTransactionRepository
+    implements TransactionCommandRepository, TransactionQueryRepository {
 
   private record StoredKey(UUID id, byte[] requestHash) {}
 
@@ -91,7 +96,7 @@ class InMemoryTransactionRepository implements TransactionRepository {
   }
 
   @Override
-  public List<Transaction> find(TransactionFilter filter, long offset, int limit) {
+  public List<Transaction> findPage(TransactionFilter filter, long offset, int limit) {
     lastFilter = filter;
     lastOffset = offset;
     lastLimit = limit;

@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
@@ -22,12 +23,12 @@ public class ExecuteTransaction {
 
   private static final Logger log = LoggerFactory.getLogger(ExecuteTransaction.class);
 
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
   private final TransactionProvider provider;
   private final Clock clock;
 
   public ExecuteTransaction(
-      TransactionRepository repository, TransactionProvider provider, Clock clock) {
+      TransactionCommandRepository repository, TransactionProvider provider, Clock clock) {
     this.repository = repository;
     this.provider = provider;
     this.clock = clock;

@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionRepository;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.TransactionStatus;
 
 // The provider URL points to a local port with nothing listening, so no request can arrive.
@@ -41,11 +41,11 @@ class ProviderNotReachedApiIT {
 
   private final int port;
   private final JdbcClient jdbc;
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
 
   @Autowired
   ProviderNotReachedApiIT(
-      @LocalServerPort int port, JdbcClient jdbc, TransactionRepository repository) {
+      @LocalServerPort int port, JdbcClient jdbc, TransactionCommandRepository repository) {
     this.port = port;
     this.jdbc = jdbc;
     this.repository = repository;

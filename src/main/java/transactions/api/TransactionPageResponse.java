@@ -1,7 +1,7 @@
 package transactions.api;
 
 import java.util.List;
-import transactions.application.TransactionPage;
+import transactions.application.query.TransactionPage;
 
 public record TransactionPageResponse(
     List<TransactionResponse> items, int page, int limit, boolean hasNext) {

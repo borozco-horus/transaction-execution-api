@@ -11,15 +11,17 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import transactions.application.KeyedTransaction;
-import transactions.application.TransactionFilter;
-import transactions.application.TransactionRepository;
+import transactions.application.command.KeyedTransaction;
+import transactions.application.command.TransactionCommandRepository;
+import transactions.application.query.TransactionFilter;
+import transactions.application.query.TransactionQueryRepository;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 
 @Repository
-public class JdbcTransactionRepository implements TransactionRepository {
+public class JdbcTransactionRepository
+    implements TransactionCommandRepository, TransactionQueryRepository {
 
   private final JdbcClient jdbc;
 
@@ -133,7 +135,7 @@ public class JdbcTransactionRepository implements TransactionRepository {
   }
 
   @Override
-  public List<Transaction> find(TransactionFilter filter, long offset, int limit) {
+  public List<Transaction> findPage(TransactionFilter filter, long offset, int limit) {
     var predicates = new ArrayList<String>();
     if (filter.accountId() != null) {
       predicates.add("account_id = :accountId");

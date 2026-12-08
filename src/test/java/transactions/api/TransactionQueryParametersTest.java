@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import transactions.application.TransactionFilter;
+import transactions.application.query.TransactionFilter;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 

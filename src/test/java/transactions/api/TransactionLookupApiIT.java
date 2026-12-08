@@ -28,7 +28,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionRepository;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
@@ -61,11 +61,11 @@ class TransactionLookupApiIT {
 
   private final int port;
   private final JdbcClient jdbc;
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
 
   @Autowired
   TransactionLookupApiIT(
-      @LocalServerPort int port, JdbcClient jdbc, TransactionRepository repository) {
+      @LocalServerPort int port, JdbcClient jdbc, TransactionCommandRepository repository) {
     this.port = port;
     this.jdbc = jdbc;
     this.repository = repository;

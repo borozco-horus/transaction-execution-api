@@ -1,4 +1,4 @@
-package transactions.application;
+package transactions.application.query;
 
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;

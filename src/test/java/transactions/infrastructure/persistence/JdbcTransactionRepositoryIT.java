@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionFilter;
+import transactions.application.query.TransactionFilter;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
@@ -201,7 +201,7 @@ class JdbcTransactionRepositoryIT {
     var newest = insertAt(uuid(2), "2026-11-27T12:00:00Z");
     var middle = insertAt(uuid(3), "2026-11-27T11:00:00Z");
 
-    assertThat(repository.find(NO_FILTER, 0, 10)).containsExactly(newest, middle, oldest);
+    assertThat(repository.findPage(NO_FILTER, 0, 10)).containsExactly(newest, middle, oldest);
   }
 
   @Test
@@ -210,7 +210,7 @@ class JdbcTransactionRepositoryIT {
     var third = insertAt(uuid(3), "2026-11-27T10:00:00Z");
     var second = insertAt(uuid(2), "2026-11-27T10:00:00Z");
 
-    assertThat(repository.find(NO_FILTER, 0, 10)).containsExactly(third, second, first);
+    assertThat(repository.findPage(NO_FILTER, 0, 10)).containsExactly(third, second, first);
   }
 
   @Test
@@ -221,21 +221,21 @@ class JdbcTransactionRepositoryIT {
     }
     // Order is id descending: rows 5, 4, 3, 2, 1.
 
-    assertThat(repository.find(NO_FILTER, 1, 2)).containsExactly(rows.get(3), rows.get(2));
+    assertThat(repository.findPage(NO_FILTER, 1, 2)).containsExactly(rows.get(3), rows.get(2));
   }
 
   @Test
   void findAcceptsAnOffsetBeyondTheIntegerRange() {
     insertAt(uuid(1), "2026-11-27T10:00:00Z");
 
-    assertThat(repository.find(NO_FILTER, 2_147_483_647L * 100, 100)).isEmpty();
+    assertThat(repository.findPage(NO_FILTER, 2_147_483_647L * 100, 100)).isEmpty();
   }
 
   @Test
   void findFiltersByAccountId() {
     var rows = insertMixedRows();
 
-    assertThat(repository.find(new TransactionFilter("account-A", null, null), 0, 10))
+    assertThat(repository.findPage(new TransactionFilter("account-A", null, null), 0, 10))
         .containsExactly(rows.get(5), rows.get(2), rows.get(1), rows.get(0));
   }
 
@@ -243,7 +243,9 @@ class JdbcTransactionRepositoryIT {
   void findFiltersByStatus() {
     var rows = insertMixedRows();
 
-    assertThat(repository.find(new TransactionFilter(null, TransactionStatus.PENDING, null), 0, 10))
+    assertThat(
+            repository.findPage(
+                new TransactionFilter(null, TransactionStatus.PENDING, null), 0, 10))
         .containsExactly(rows.get(3), rows.get(2), rows.get(0));
   }
 
@@ -251,7 +253,8 @@ class JdbcTransactionRepositoryIT {
   void findFiltersByType() {
     var rows = insertMixedRows();
 
-    assertThat(repository.find(new TransactionFilter(null, null, TransactionType.CREDIT), 0, 10))
+    assertThat(
+            repository.findPage(new TransactionFilter(null, null, TransactionType.CREDIT), 0, 10))
         .containsExactly(rows.get(3), rows.get(1), rows.get(0));
   }
 
@@ -261,7 +264,7 @@ class JdbcTransactionRepositoryIT {
     var filter =
         new TransactionFilter("account-A", TransactionStatus.PENDING, TransactionType.CREDIT);
 
-    assertThat(repository.find(filter, 0, 10)).containsExactly(rows.get(0));
+    assertThat(repository.findPage(filter, 0, 10)).containsExactly(rows.get(0));
   }
 
   @Test
@@ -269,7 +272,7 @@ class JdbcTransactionRepositoryIT {
     var rows = insertMixedRows();
     var filter = new TransactionFilter("account-A", TransactionStatus.UNKNOWN, null);
 
-    assertThat(repository.find(filter, 0, 10)).containsExactly(rows.get(5), rows.get(1));
+    assertThat(repository.findPage(filter, 0, 10)).containsExactly(rows.get(5), rows.get(1));
   }
 
   @Test

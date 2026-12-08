@@ -29,7 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionRepository;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
@@ -44,12 +44,12 @@ class QueryTransactionsApiIT {
   private final JsonMapper json = new JsonMapper();
 
   private final int port;
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
   private final JdbcClient jdbc;
 
   @Autowired
   QueryTransactionsApiIT(
-      @LocalServerPort int port, TransactionRepository repository, JdbcClient jdbc) {
+      @LocalServerPort int port, TransactionCommandRepository repository, JdbcClient jdbc) {
     this.port = port;
     this.repository = repository;
     this.jdbc = jdbc;
