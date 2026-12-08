@@ -1,11 +1,12 @@
 package transactions.infrastructure.provider;
 
-import java.math.RoundingMode;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import tools.jackson.databind.JsonNode;
 import transactions.application.command.ProviderOutcome;
-import transactions.domain.TransactionOrder;
+import transactions.domain.MoneyAmount;
+import transactions.domain.TransactionViolationException;
 
 /** Turns a provider response body into an outcome; nothing from the body reaches a log. */
 final class ProviderResponseParser {
@@ -31,9 +32,10 @@ final class ProviderResponseParser {
         || !executedAt.isString()) {
       return unknownHttp(200);
     }
-    var amount = balance.decimalValue();
-    if (amount.stripTrailingZeros().scale() > TransactionOrder.MONEY_SCALE
-        || amount.abs().compareTo(TransactionOrder.NUMERIC_19_2_MAXIMUM) > 0) {
+    BigDecimal amount;
+    try {
+      amount = new MoneyAmount(balance.decimalValue()).value();
+    } catch (TransactionViolationException e) {
       return unknownHttp(200);
     }
     Instant instant;
@@ -42,10 +44,7 @@ final class ProviderResponseParser {
     } catch (DateTimeParseException e) {
       return unknownHttp(200);
     }
-    return new ProviderOutcome.Approved(
-        transactionId.stringValue(),
-        amount.setScale(TransactionOrder.MONEY_SCALE, RoundingMode.UNNECESSARY),
-        instant);
+    return new ProviderOutcome.Approved(transactionId.stringValue(), amount, instant);
   }
 
   // Spec D6: NUL is removed first, then the code must be non-blank, then both are cut by code
