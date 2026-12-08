@@ -2,6 +2,8 @@ package transactions.api.request;
 
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.util.MultiValueMap;
 import transactions.api.error.InvalidRequestException;
@@ -34,11 +36,21 @@ public final class ListTransactionsParameters {
     }
     var filter =
         new TransactionFilter(
-            accountId(single(parameters, "accountId")),
-            enumValue(single(parameters, "status"), TransactionStatus.class, "status"),
-            enumValue(single(parameters, "type"), TransactionType.class, "type"));
-    var page = number(single(parameters, "page"), DEFAULT_PAGE, Integer.MAX_VALUE, "page");
-    var limit = number(single(parameters, "limit"), DEFAULT_LIMIT, MAX_LIMIT, "limit");
+            single(parameters, "accountId").map(ListTransactionsParameters::accountId).orElse(null),
+            single(parameters, "status")
+                .map(value -> enumValue(value, TransactionStatus.class, "status"))
+                .orElse(null),
+            single(parameters, "type")
+                .map(value -> enumValue(value, TransactionType.class, "type"))
+                .orElse(null));
+    int page =
+        single(parameters, "page")
+            .map(value -> number(value, Integer.MAX_VALUE, "page"))
+            .orElse(DEFAULT_PAGE);
+    int limit =
+        single(parameters, "limit")
+            .map(value -> number(value, MAX_LIMIT, "limit"))
+            .orElse(DEFAULT_LIMIT);
     if ((long) page * limit > MAX_REACHABLE_ROW) {
       throw new InvalidRequestException(INVALID_QUERY_PARAMETER, "page");
     }
@@ -46,22 +58,16 @@ public final class ListTransactionsParameters {
   }
 
   // Spec D7: a parameter given more than once is invalid, even with equal values.
-  private static String single(MultiValueMap<String, String> parameters, String name) {
-    var values = parameters.get(name);
-    if (values == null) {
-      return null;
-    }
+  private static Optional<String> single(MultiValueMap<String, String> parameters, String name) {
+    var values = parameters.getOrDefault(name, List.of());
     if (values.size() > 1) {
       throw new InvalidRequestException(INVALID_QUERY_PARAMETER, name);
     }
-    return values.getFirst();
+    return values.stream().findFirst();
   }
 
   // Spec D7: the filter follows the accountId rules of a request, whatever the violation.
   private static String accountId(String value) {
-    if (value == null) {
-      return null;
-    }
     try {
       return new AccountId(value).value();
     } catch (TransactionViolationException e) {
@@ -71,9 +77,6 @@ public final class ListTransactionsParameters {
 
   // Spec D7: names match exactly, with no case folding or trimming.
   private static <E extends Enum<E>> E enumValue(String value, Class<E> enumType, String field) {
-    if (value == null) {
-      return null;
-    }
     return Arrays.stream(enumType.getEnumConstants())
         .filter(constant -> constant.name().equals(value))
         .findFirst()
@@ -82,10 +85,7 @@ public final class ListTransactionsParameters {
 
   // Spec D7: ASCII digits only, so no sign, space, exponent or non-ASCII digit; BigInteger avoids
   // overflow on long digit strings.
-  private static int number(String value, int fallback, int max, String field) {
-    if (value == null) {
-      return fallback;
-    }
+  private static int number(String value, int max, String field) {
     if (value.isEmpty() || !value.chars().allMatch(c -> c >= '0' && c <= '9')) {
       throw new InvalidRequestException(INVALID_QUERY_PARAMETER, field);
     }
