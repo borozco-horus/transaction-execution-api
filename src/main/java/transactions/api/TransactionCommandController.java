@@ -37,8 +37,8 @@ class TransactionCommandController {
       throw new InvalidRequestException(InvalidRequestException.MALFORMED_REQUEST, null);
     }
     // Body errors are reported before header errors.
-    request.validate();
-    var command = request.toCommand(IdempotencyKeyHeader.parse(headers));
+    var valid = request.validated();
+    var command = valid.toCommand(IdempotencyKeyHeader.parse(headers));
     var transaction = executeTransactionHandler.handle(command);
     var status = statusFor(transaction.status());
     if (transaction.status() == TransactionStatus.FAILED) {

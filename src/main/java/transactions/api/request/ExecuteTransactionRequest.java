@@ -19,38 +19,46 @@ public record ExecuteTransactionRequest(
   private static final Set<String> TYPE_NAMES =
       Arrays.stream(TransactionType.values()).map(Enum::name).collect(Collectors.toSet());
 
-  // Spec A3 and D3: required fields are checked here, before any business rule.
-  public void validate() {
-    if (accountId == null) {
-      throw missing("accountId");
+  /** A request whose fields passed the shape checks; the only way to a command. */
+  public record Valid(
+      AccountId accountId,
+      TransactionType type,
+      BigDecimal amount,
+      String currency,
+      String description) {
+
+    public ExecuteTransactionCommand toCommand(String idempotencyKey) {
+      return new ExecuteTransactionCommand(
+          accountId, type, amount, currency, description, idempotencyKey);
     }
-    // The domain owns the accountId rules (spec D13); this throws on the first one broken.
-    new AccountId(accountId);
-    if (type == null) {
-      throw missing("type");
-    }
-    if (!TYPE_NAMES.contains(type)) {
-      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, "type");
-    }
-    if (amount == null) {
-      throw missing("amount");
-    }
+  }
+
+  // Spec A3 and D3: required fields are checked here, in this order, before any business rule.
+  // The domain owns the accountId rules (spec D13).
+  public Valid validated() {
+    var validAccountId = new AccountId(required(accountId, "accountId"));
+    var validType = transactionType(required(type, "type"));
+    required(amount, "amount");
     requireText(currency, "currency");
     if (description != null) {
       requireNoNul(description, "description");
       requireMaxLength(description, MAX_DESCRIPTION_LENGTH, "description");
     }
+    return new Valid(validAccountId, validType, amount, currency, description);
   }
 
-  /** Call after {@link #validate()}, which guarantees every conversion below succeeds. */
-  public ExecuteTransactionCommand toCommand(String idempotencyKey) {
-    return new ExecuteTransactionCommand(
-        new AccountId(accountId),
-        TransactionType.valueOf(type),
-        amount,
-        currency,
-        description,
-        idempotencyKey);
+  private static TransactionType transactionType(String name) {
+    if (!TYPE_NAMES.contains(name)) {
+      throw new InvalidRequestException(InvalidRequestException.INVALID_FIELD_VALUE, "type");
+    }
+    return TransactionType.valueOf(name);
+  }
+
+  private static <T> T required(T value, String field) {
+    if (value == null) {
+      throw missing(field);
+    }
+    return value;
   }
 
   private static void requireMaxLength(String value, int maxLength, String field) {
@@ -60,10 +68,7 @@ public record ExecuteTransactionRequest(
   }
 
   private static void requireText(String value, String field) {
-    if (value == null) {
-      throw missing(field);
-    }
-    requireNoNul(value, field);
+    requireNoNul(required(value, field), field);
     if (value.isBlank()) {
       throw missing(field);
     }
