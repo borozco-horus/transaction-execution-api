@@ -64,7 +64,7 @@ class HttpTransactionProviderIT {
   void startProvider() {
     wireMock.start();
     provider =
-        new HttpTransactionProvider(
+        provider(
             new ProviderProperties(
                 URI.create(wireMock.baseUrl()),
                 Duration.ofSeconds(2),
@@ -605,9 +605,8 @@ class HttpTransactionProviderIT {
                         approvedBody("\"provider-tx-1\"", "2500.00", "\"2026-11-27T10:15:31Z\""))
                     .withFixedDelay(300)));
     var baseUrl = URI.create(wireMock.baseUrl());
-    var impatient =
-        new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(100)));
-    var patient = new HttpTransactionProvider(providerProperties(baseUrl, Duration.ofMillis(1500)));
+    var impatient = provider(providerProperties(baseUrl, Duration.ofMillis(100)));
+    var patient = provider(providerProperties(baseUrl, Duration.ofMillis(1500)));
 
     assertThat(impatient.execute(pending())).isInstanceOf(ProviderOutcome.Unknown.class);
     assertThat(patient.execute(pending())).isInstanceOf(ProviderOutcome.Approved.class);
@@ -669,7 +668,7 @@ class HttpTransactionProviderIT {
       }
       assertThat(full).as("accept queue is full").isTrue();
       var provider =
-          new HttpTransactionProvider(
+          provider(
               new ProviderProperties(
                   URI.create("http://" + address.getHostAddress() + ":" + server.getLocalPort()),
                   Duration.ofMillis(300),
@@ -692,20 +691,27 @@ class HttpTransactionProviderIT {
     void during(int waitNumber) throws InterruptedException;
   }
 
-  private static final class RecordingProvider extends HttpTransactionProvider {
+  private static final class RecordingProvider {
     private final List<Duration> waits = new ArrayList<>();
-    private final Pause pause;
+    private final HttpTransactionProvider provider;
 
     RecordingProvider(ProviderProperties properties, Pause pause) {
-      super(properties);
-      this.pause = pause;
+      this.provider =
+          ProviderConfiguration.provider(
+              properties,
+              wait -> {
+                waits.add(wait);
+                pause.during(waits.size());
+              });
     }
 
-    @Override
-    void pause(Duration wait) throws InterruptedException {
-      waits.add(wait);
-      pause.during(waits.size());
+    ProviderOutcome execute(Transaction pending) {
+      return provider.execute(pending);
     }
+  }
+
+  private static HttpTransactionProvider provider(ProviderProperties properties) {
+    return ProviderConfiguration.provider(properties, Thread::sleep);
   }
 
   private static int freePort() throws IOException {
@@ -853,7 +859,7 @@ class HttpTransactionProviderIT {
   }
 
   private static HttpTransactionProvider shortTimeoutProvider(URI baseUrl) {
-    return new HttpTransactionProvider(
+    return provider(
         new ProviderProperties(
             baseUrl,
             Duration.ofMillis(500),
@@ -979,7 +985,7 @@ class HttpTransactionProviderIT {
                 }
               });
       var breaker =
-          new HttpTransactionProvider(
+          provider(
               new ProviderProperties(
                   URI.create("http://localhost:" + server.getLocalPort()),
                   Duration.ofSeconds(2),
@@ -1011,7 +1017,7 @@ class HttpTransactionProviderIT {
 
   private HttpTransactionProvider providerWith(
       int maxConcurrentCalls, ProviderProperties.CircuitBreaker circuitBreaker) {
-    return new HttpTransactionProvider(
+    return provider(
         new ProviderProperties(
             URI.create(wireMock.baseUrl()),
             Duration.ofSeconds(2),
