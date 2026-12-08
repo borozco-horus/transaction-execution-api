@@ -12,11 +12,11 @@ import transactions.application.query.TransactionQueryRepository;
 import transactions.domain.Transaction;
 
 @Repository
-public class JdbcTransactionQueryRepository implements TransactionQueryRepository {
+class JdbcTransactionQueryRepository implements TransactionQueryRepository {
 
   private final JdbcClient jdbc;
 
-  public JdbcTransactionQueryRepository(JdbcClient jdbc) {
+  JdbcTransactionQueryRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 

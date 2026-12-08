@@ -9,7 +9,7 @@ import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.Transaction;
 
 @Repository
-public class JdbcTransactionCommandRepository implements TransactionCommandRepository {
+class JdbcTransactionCommandRepository implements TransactionCommandRepository {
 
   private static final String INSERT =
       "INSERT INTO transactions ("
@@ -47,7 +47,7 @@ public class JdbcTransactionCommandRepository implements TransactionCommandRepos
 
   private final JdbcClient jdbc;
 
-  public JdbcTransactionCommandRepository(JdbcClient jdbc) {
+  JdbcTransactionCommandRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 
