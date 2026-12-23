@@ -17,11 +17,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
+import transactions.api.error.ViolationProblems;
+import transactions.api.request.ExecuteTransactionRequest;
+import transactions.api.response.TransactionPageResponse;
+import transactions.api.response.TransactionResponse;
 import transactions.domain.TransactionStatus;
 import transactions.domain.TransactionType;
 import transactions.domain.TransactionViolation;
 
-// Checks the hand-written docs/openapi.yaml against the code and the spec (D2, D3, D4, D7, D8).
 class OpenApiDocumentTest {
 
   private static final String SCHEMAS = "#/components/schemas/";
@@ -118,7 +121,7 @@ class OpenApiDocumentTest {
 
     var violations =
         Arrays.stream(TransactionViolation.values())
-            .map(ApiExceptionHandler::codeFor)
+            .map(ViolationProblems::codeFor)
             .collect(Collectors.toSet());
     assertThat(documented).containsAll(violations);
   }

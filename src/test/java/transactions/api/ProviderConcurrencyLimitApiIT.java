@@ -30,7 +30,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 
-// Spec D14, AC 56. Two server threads and a limit of one call: without the limit a second slow
+// Two server threads and a limit of one call: without the limit a second slow
 // POST would take the other thread and the query would wait for the provider.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)

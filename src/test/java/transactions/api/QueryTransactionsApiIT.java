@@ -1,6 +1,7 @@
 package transactions.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static transactions.domain.TransactionFixtures.pendingCredit;
 
 import java.math.BigDecimal;
 import java.net.Socket;
@@ -29,13 +30,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionRepository;
+import transactions.application.command.TransactionCommandRepository;
 import transactions.domain.AccountId;
 import transactions.domain.Transaction;
 import transactions.domain.TransactionOrder;
 import transactions.domain.TransactionType;
 
-// Spec D7, D16 and AC 30 to 33, 45 to 49 and 61 over HTTP.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class QueryTransactionsApiIT {
@@ -44,12 +44,12 @@ class QueryTransactionsApiIT {
   private final JsonMapper json = new JsonMapper();
 
   private final int port;
-  private final TransactionRepository repository;
+  private final TransactionCommandRepository repository;
   private final JdbcClient jdbc;
 
   @Autowired
   QueryTransactionsApiIT(
-      @LocalServerPort int port, TransactionRepository repository, JdbcClient jdbc) {
+      @LocalServerPort int port, TransactionCommandRepository repository, JdbcClient jdbc) {
     this.port = port;
     this.repository = repository;
     this.jdbc = jdbc;
@@ -479,13 +479,7 @@ class QueryTransactionsApiIT {
   }
 
   private Transaction insert(UUID id, Instant createdAt) {
-    var row =
-        Transaction.pending(
-            id,
-            new AccountId("account-1"),
-            new TransactionOrder(TransactionType.CREDIT, new BigDecimal("10.00"), "MXN"),
-            null,
-            createdAt);
+    var row = pendingCredit(id, createdAt);
     repository.insert(row);
     return row;
   }

@@ -20,9 +20,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
-import transactions.application.TransactionProvider;
+import transactions.application.command.TransactionProvider;
 
-// Spec D6 over HTTP: a provider adapter that fails unexpectedly after the PENDING insert. The real
+// A provider adapter that fails unexpectedly after the PENDING insert. The real
 // HTTP client has no deterministic input that makes it throw, so only the provider port is
 // replaced; the use case, the controller and the database are real.
 @Import({TestcontainersConfiguration.class, ProviderFailureApiIT.FailingProvider.class})

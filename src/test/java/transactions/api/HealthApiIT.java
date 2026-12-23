@@ -20,9 +20,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 
-// Spec D17 and AC 63. The database-down side is in DatabaseUnavailableApiIT. The request id
-// (D18, AC 64) is tested here to reuse this context; the health endpoint also proves the filter
-// covers Actuator.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HealthApiIT {

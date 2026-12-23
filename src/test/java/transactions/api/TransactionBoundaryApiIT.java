@@ -31,7 +31,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 import transactions.TestcontainersConfiguration;
 
-// Spec AC 12: the PENDING row is committed before the provider call and no database transaction
+// The PENDING row is committed before the provider call and no database transaction
 // stays open while the provider is slow to answer.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)

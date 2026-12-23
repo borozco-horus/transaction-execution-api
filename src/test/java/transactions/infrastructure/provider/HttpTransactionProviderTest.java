@@ -10,7 +10,7 @@ import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.ResourceAccessException;
-import transactions.application.ProviderOutcome;
+import transactions.application.command.ProviderOutcome;
 
 class HttpTransactionProviderTest {
 

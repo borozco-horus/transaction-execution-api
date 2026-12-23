@@ -13,7 +13,6 @@ public record ProviderProperties(
     @DefaultValue("50") int maxConcurrentCalls,
     @DefaultValue CircuitBreaker circuitBreaker) {
 
-  // Value ranges are validated by resilience4j's CircuitBreakerConfig when the adapter is built.
   public record CircuitBreaker(
       @DefaultValue("20") int slidingWindowSize,
       @DefaultValue("10") int minimumCalls,
